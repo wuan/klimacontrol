@@ -14,17 +14,20 @@ regression cannot be shown to have hurt.
 
 ## What Changes
 
-- Define one measurement protocol: a USB multimeter inline between a 5 V supply
-  and the board, a 30-minute integrated-energy average per scenario, a fixed
-  firmware build and configuration, and recorded provenance (meter model and
-  resolution, supply, unit, ambient conditions).
+- Define one measurement protocol: the available Joy-IT JT-UM120 USB multimeter
+  (FNIRSI FNB58-compatible) inline between a 5 V supply and the board, a
+  30-minute integrated-energy average per scenario, a fixed firmware build and
+  configuration, and recorded provenance (meter model, serial, resolution and
+  accuracy, supply, unit, ambient conditions).
 - Measure a **baseline** on the current release build and a **console-attached
   control run**, so the USB CDC console's own draw is not silently folded into
   the baseline.
-- Measure a **load ladder** from the same baseline — faster display refresh,
-  status LED held active, faster MQTT publishing, a second sensor, and display
-  off as a negative control — recording each scenario's average current and its
-  delta from the baseline.
+- Measure a **load ladder** from the same baseline. Application load is created
+  only through the existing HTTP API: faster display refresh, status LED held
+  active, faster MQTT publishing, and display off as a negative control. The
+  same series also compares the stored WiFi TX power and WiFi sleep mode against
+  alternative values, because those settings are the other power-relevant
+  controls the firmware exposes.
 - Publish the raw runs, averages, deltas and caveats in `docs/POWER_BASELINE.md`.
 - Update `POWER_OPTIMIZATION.md` and the power sections of
   `docs/BUILD_PARITY_BASELINE.md` to link to the measured baseline and stop
@@ -53,8 +56,9 @@ None.
 - **Documentation**: new `docs/POWER_BASELINE.md`; edits to
   `POWER_OPTIMIZATION.md` and `docs/BUILD_PARITY_BASELINE.md`.
 - **Firmware/source**: none.
-- **Hardware**: one known QT Py ESP32-S2 unit, a USB multimeter, a 5 V USB
-  supply, and the existing sensor/display hardware used for the load steps.
+- **Hardware**: one known QT Py ESP32-S2 unit, the available Joy-IT JT-UM120
+  USB multimeter (FNIRSI FNB58-compatible, serial `077B70348830`), a 5 V USB
+  supply, and the existing display/LED/sensor hardware used at baseline.
 - **Out of scope**: optimising consumption, changing WiFi/LED/display defaults,
   battery-life claims, and characterising the 3.3 V regulator with an external
   resistive load.

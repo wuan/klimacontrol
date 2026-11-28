@@ -19,6 +19,12 @@ estimate; `docs/BUILD_PARITY_BASELINE.md` §1.5 and §Phase 4 report the same
 gap. Those historical statements are accurate for their dates and must not be
 rewritten.
 
+The meter now available for the measurement session is a **Joy-IT JT-UM120**
+(FNIRSI FNB58-compatible, USB ID `2e3c:5558`, serial `077B70348830`). It is a
+USB pass-through meter with integrated charge/energy logging; its model, serial,
+resolution and stated accuracy are recorded in the report's provenance table
+rather than assumed.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -27,8 +33,9 @@ rewritten.
   configuration, measured at the USB input with a meter.
 - Record the measurement conditions well enough that another person can repeat
   the run and understand what changed.
-- Measure application/peripheral loads one at a time against that baseline and
-  report the delta, including when the delta is below the meter's resolution.
+- Measure API-created application load and the WiFi TX-power/sleep-mode
+  alternatives one at a time against that baseline and report the delta,
+  including when the delta is below the meter's resolution.
 - Replace "unmeasured" as the project's only answer without pretending that a
   planning estimate became a measurement.
 
@@ -56,8 +63,9 @@ is the state future changes will be compared against.
 Use the Phase 4 test unit (MAC `48:27:e2:46:c4:e4`, device ID `46C4E4`) unless
 it is unavailable, in which case record the substitute unit's MAC and device
 ID. The unit must have the display attached and at least one I2C sensor so the
-baseline and console runs use a stable hardware set; the second sensor is added
-only for L4, after the baseline series is complete.
+baseline and console runs use a stable hardware set; the sensor set is recorded
+once at the start and is not changed during the load ladder, because load is
+created only through the HTTP API.
 
 Alternative considered: the Arduino build. Rejected as the primary baseline
 because it cannot enable DFS and is no longer the release path; it would
@@ -65,13 +73,14 @@ measure a build the project does not ship.
 
 ### D2: Measure at the USB input, with and without the console
 
-The meter sits between a 5 V USB supply and the board. The primary baseline is
-measured with **no USB data host**: a charger through the meter, so the USB CDC
-peripheral is not enumerated and the reading represents a deployed device.
+The JT-UM120 sits between a 5 V USB supply and the board. The primary baseline
+is measured with **no USB data host**: a charger through the meter, so the USB
+CDC peripheral is not enumerated and the reading represents a deployed device.
 A separate control run uses a host-attached USB cable through the meter to
-quantify the console's contribution. If the selected meter is power-only, use a
-data-capable meter or place the meter upstream of a powered hub; record the
-arrangement so the console run is reproducible.
+quantify the console's contribution. The JT-UM120 is a pass-through meter, but
+its data-path behaviour with the host must be verified during the session; if
+the meter does not pass USB data, place the meter upstream of a powered hub and
+record that arrangement so the console run is reproducible.
 
 Alternatives considered:
 
@@ -117,15 +126,17 @@ Baseline configuration, recorded from the device rather than assumed:
 | Setting | Baseline value |
 |---|---|
 | Firmware | `v0.2.0`, IDF build |
+| Meter | Joy-IT JT-UM120 (FNIRSI FNB58-compatible), serial `077B70348830`, firmware/resolution/accuracy recorded |
 | Display | enabled, interval as stored (record it; expected 60 s), current rotation/fields |
-| WiFi TX power | as stored on the unit (record it) |
-| WiFi sleep mode | as stored on the unit (record it) |
+| WiFi TX power | as stored on the unit (record it; expected `52`, 13 dBm) |
+| WiFi sleep mode | as stored on the unit (record it; expected `0`, `WIFI_PS_NONE`) |
 | LED dark mode | as stored on the unit (record it) |
 | MQTT | enabled, interval as stored (record it; expected 15 s), publishing |
-| Sensors | whatever is attached (record the set) |
+| Sensors | whatever is attached (record the set; do not change it during the ladder) |
 | Console | not attached for the primary run |
 
-Load ladder, each compared with the baseline:
+Load ladder, each compared with the baseline. Application load is created only
+through the HTTP API; no external resistive load or extra sensor is added:
 
 | Run | Change from baseline | What it isolates |
 |---|---|---|
@@ -135,12 +146,18 @@ Load ladder, each compared with the baseline:
 | L1 | display interval 10 s | Refresh cadence |
 | L2 | `led_dark_after_s=0` | Status LED held active |
 | L3 | MQTT interval set to 5 s | Radio publish cadence |
-| L4 | one additional supported I2C sensor attached (record type/address) | Sensor read load |
-| L5 | display disabled | Display's share, as a negative control |
+| L4 | display disabled | Display's share, as a negative control |
+| W1 | `wifi_power=8` (2 dBm) | Lowest TX power against the stored setting |
+| W2 | `wifi_power=80` (20 dBm) | Highest TX power against the stored setting |
+| W3 | `wifi_sleep_mode=1` (`MIN_MODEM`) | Modem sleep against the stored setting |
+| W4 | `wifi_sleep_mode=2` (`MAX_MODEM`) | Maximum modem sleep against the stored setting |
 
 L3 uses a 5 s MQTT interval, which is faster than the 15 s default and is
-accepted by the route. If a setting change restarts the device, the warm-up
-restarts with it.
+accepted by the route. W1–W4 use values accepted by `POST /api/settings/energy`
+(`wifi_power` ∈ {8, 34, 52, 68, 80}; `wifi_sleep_mode` ∈ {0, 1, 2}) and restart
+the device, so the warm-up restarts with them. If the baseline already stores
+one of the W values, that run is skipped and the report says so. Each W run is
+compared with B0, not with the previous W run.
 
 Alternatives considered:
 
@@ -148,15 +165,19 @@ Alternatives considered:
   unattributable, which defeats the purpose.
 - **Use only synthetic CPU load** — does not represent any shipped feature and
   cannot be mapped back to a user-visible setting.
+- **Add a second I2C sensor** — rejected after review: load should be created
+  through the Web API, and an extra sensor changes the hardware set rather than
+  an application setting.
 
 ### D5: Report resolution, uncertainty and non-results honestly
 
-Record the meter model, its current/energy resolution, and its stated accuracy.
-A delta smaller than the resolution or repeat-run variation SHALL be reported
-as **not distinguishable with this instrument**, not as zero and not as a
-saving. Where the meter provides both instantaneous and integrated readings,
-the integrated value is authoritative for the 30-minute average; instantaneous
-figures are context only.
+Record the meter model (Joy-IT JT-UM120, FNIRSI FNB58-compatible), serial,
+current/energy resolution, and stated accuracy. A delta smaller than the
+resolution or repeat-run variation SHALL be reported as **not distinguishable
+with this instrument**, not as zero and not as a saving. Where the meter
+provides both instantaneous and integrated readings, the integrated value is
+authoritative for the 30-minute average; instantaneous figures are context
+only.
 
 The report SHALL include the device state at the start and end of every run:
 version, uptime, RSSI/channel, IP, display interval and refresh count estimate,
@@ -168,11 +189,13 @@ what lets a later reader decide whether a comparison is valid.
 Create `docs/POWER_BASELINE.md` with:
 
 1. Provenance table — date, firmware tag/commit, build environment, unit,
-   meter, supply, ambient temperature, baseline configuration.
+   meter model/serial/resolution/accuracy, supply, ambient temperature, baseline
+   configuration.
 2. Method — meter placement, warm-up, window, reset procedure, calculations.
 3. Raw runs — start/end meter readings, duration, derived averages.
-4. Results — baseline, console control, repeatability, load ladder with deltas
-   and resolution caveats.
+4. Results — baseline, console control, repeatability, API load ladder including
+   the WiFi TX power and sleep-mode comparisons, with deltas and resolution
+   caveats.
 5. Reproduction — exact API calls and sequence.
 6. Limitations — USB-input boundary, single unit, WiFi environment, no battery
    or sleep-current claim.
@@ -230,11 +253,11 @@ values at the end and recorded.
 
 ## Open Questions
 
-- **What does "adding load" mean here?** This design assumes application and
-  peripheral load — display refresh, LED, MQTT cadence, extra sensor — because
-  the issue is about the software's consumption. If the intent is an external
-  resistive load on the 3.3 V rail to characterise the regulator, that is a
-  separate appendix and does not change the baseline protocol or tasks.
-- **Which meter is available?** The report records its model and resolution; if
-  it cannot integrate over 30 minutes, the sampling fallback in D3 applies. This
-  is deferred to the measurement session.
+- **What does "adding load" mean here?** Review settled this: application load
+  is created only through the HTTP API (display refresh, LED, MQTT cadence,
+  display off), plus a comparison of the stored WiFi TX power and WiFi sleep
+  mode settings. An external resistive load on the 3.3 V rail is out of scope.
+- **What is the meter's resolution and accuracy?** The model and serial are
+  known (Joy-IT JT-UM120, FNIRSI FNB58-compatible, serial `077B70348830`); the
+  resolution and accuracy are recorded during the measurement session. If it
+  cannot integrate over 30 minutes, the sampling fallback in D3 applies.
