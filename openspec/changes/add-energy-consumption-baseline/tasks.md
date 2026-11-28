@@ -1,5 +1,11 @@
 # Tasks
 
+> **Session 2026-11-28:** `v0.2.0` was built and flashed, the meter protocol was
+> verified, and a diagnostic probe was captured. The meter then detached from
+> USB and the board's CDC re-enumerated away from the fixed serial node, so no
+> 30-minute window was recorded. Tasks 1.3–5.2 remain open; see
+> `docs/POWER_BASELINE.md`.
+
 ## 1. Prepare the measurement
 
 - [ ] 1.1 Check out tag `v0.2.0`, build with `pio run -e adafruit_qtpy_esp32s2_idf`, flash the unit, and verify `/api/status` reports the expected firmware version and the binary size is recorded
