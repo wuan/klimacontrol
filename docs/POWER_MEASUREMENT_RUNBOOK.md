@@ -22,8 +22,22 @@ Keeping the logger outside a turn avoids three failure modes seen on PR #49:
    Use one udev group for the meter and make the rule and the operator's group
    membership agree. Do not leave two rules setting different groups: the
    meter library's `90-usb-power-meter.rules` uses `usbmeter`, while the
-   orchestrator's `99-simple-orchestrator-usb.rules` uses `dialout`. Align
-   them (or remove the duplicate) before running.
+   orchestrator's `99-simple-orchestrator-usb.rules` uses `dialout`.
+
+   Pick one group and apply it everywhere. For example, to keep the
+   orchestrator's `dialout` convention:
+
+   ```sh
+   sudo usermod -aG dialout "$USER"          # then log out and back in
+   sudo rm /etc/udev/rules.d/90-usb-power-meter.rules
+   sudo udevadm control --reload-rules
+   sudo udevadm trigger --subsystem-match=hidraw
+   ```
+
+   Removing the meter library's duplicate rule is enough when the orchestrator
+   rule remains the authoritative `dialout` rule. If another tool needs
+   `usbmeter`, align both rules to `usbmeter` instead and add `usbmeter` to the
+   orchestrator's `environment.groups`.
 3. **The Web API is reachable from the measurement host.** Check it directly
    with the device IP, not mDNS:
    `curl -sS http://<device-ip>/api/status`. The measurement host must reach
