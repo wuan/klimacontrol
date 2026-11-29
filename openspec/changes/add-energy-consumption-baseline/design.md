@@ -298,7 +298,7 @@ values at the end and recorded.
   baseline must read the current values from the device. If any W run matches
   the baseline, it is skipped rather than measured twice.
 - **Is the nominal 100 Hz sample stream stable for 30 minutes?** The 2026-11-29
-  polled probes observed about 101.6 Hz with zero bad CRC and zero poll
+  5 s polled probe observed about 101.6 Hz with zero bad CRC and zero poll
   failures, so the polling path works. A 30-minute window is still unproven;
   the logger records sample rate, coverage and poll failures, and a run with
   gaps or low coverage is discarded. This is the reason a repeat baseline

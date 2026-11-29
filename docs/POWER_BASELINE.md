@@ -3,9 +3,9 @@
 **Status: incomplete.** The measurement session on 2026-11-28 built and flashed
 the baseline, verified the meter protocol, and captured a short diagnostic
 probe, but the meter detached from USB before the first 30-minute window. Two
-2026-11-29 probes confirmed the meter and the logger, including the polling
-command that keeps the meter streaming, but no 30-minute average exists yet.
-The figures below are not a baseline and must not be quoted as one.
+2026-11-29 probes confirmed the meter and logger; the second also validated the
+polling command that keeps the meter streaming, but no 30-minute average exists
+yet. The figures below are not a baseline and must not be quoted as one.
 
 The protocol and provenance are recorded here so the campaign can be resumed
 without re-deriving them. Tasks 1.3–5.2 in
