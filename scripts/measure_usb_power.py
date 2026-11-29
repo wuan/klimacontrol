@@ -2,17 +2,21 @@
 """Log a FNIRSI FNB58-compatible USB meter (Joy-IT JT-UM120) over hidraw.
 
 The meter is a HID device with a 64-byte input/output report. After the init
-commands below it streams four samples per report at a nominal 100 samples/s.
-Each 15-byte sample carries voltage and current in 1e-5 units and the meter's
-onboard temperature in 0.1 C.
+commands below it streams four samples per report at a nominal 100 samples/s
+(one report every 40 ms). The meter only sends a finite burst unless the host
+polls it with `aa 83 ... 9e`; this logger polls once per second and reads every
+queued report, which keeps a full measurement window streaming.
 
-The meter does not transmit integrated charge or energy. This logger averages
-the decoded samples over the measured wall-clock window and derives charge and
-energy from those means, which is the method recorded in docs/POWER_BASELINE.md.
+Each 15-byte sample carries voltage and current in 1e-5 units and the meter's
+onboard temperature in 0.1 C. The meter does not transmit integrated charge or
+energy. This logger averages the decoded samples over the measured wall-clock
+window and derives charge and energy from those means, which is the method
+recorded in docs/POWER_BASELINE.md.
 
 Keep one process running for a whole measurement window. The meter's USB FIFO
-can freeze if a consumer stops reading while it is streaming; if that happens,
-replug the meter (a plain reopen is not enough).
+can freeze if a consumer stops reading while it is streaming; the logger drains
+at exit, but a detached device must be replugged (a plain reopen is not
+enough).
 
 Usage:
     python3 scripts/measure_usb_power.py --seconds 1800 \
@@ -22,6 +26,7 @@ No third-party Python packages are required. The hidraw node must be readable
 and writable by the invoking user (usually group `dialout`).
 """
 import argparse
+import errno
 import json
 import os
 import select
@@ -32,6 +37,13 @@ import time
 DEFAULT_DEVICE = "/dev/jtum120"
 REPORT_SIZE = 64
 NOMINAL_SAMPLE_RATE_HZ = 100.0
+POLL_INTERVAL_S = 1.0
+
+CMD_INIT1 = bytes([0xAA, 0x81]) + bytes(REPORT_SIZE - 3) + bytes([0x8E])
+CMD_INIT2 = bytes([0xAA, 0x82]) + bytes(REPORT_SIZE - 3) + bytes([0x96])
+CMD_POLL = bytes([0xAA, 0x83]) + bytes(REPORT_SIZE - 3) + bytes([0x9E])
+
+RETRYABLE_WRITE_ERRORS = (errno.ETIMEDOUT, errno.EPROTO, errno.ENODEV)
 
 
 def crc8(data: bytes) -> int:
@@ -42,10 +54,6 @@ def crc8(data: bytes) -> int:
         for _ in range(8):
             crc = ((crc << 1) ^ 0x39) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
     return crc
-
-
-def command(kind: int, checksum: int) -> bytes:
-    return bytes([0xAA, kind]) + bytes(REPORT_SIZE - 3) + bytes([checksum])
 
 
 def decode_report(data: bytes, stats: dict) -> int:
@@ -68,7 +76,30 @@ def decode_report(data: bytes, stats: dict) -> int:
         stats["sum_t"] += temperature
         stats["max_i"] = max(stats["max_i"], current)
         stats["max_p"] = max(stats["max_p"], power)
+    stats["reports"] += 1
     return 4
+
+
+def write_command(fd: int, cmd: bytes, retries: int = 5) -> bool:
+    """Write a 64-byte command, retrying while the device is busy streaming."""
+    for _ in range(retries):
+        try:
+            os.write(fd, cmd)
+            return True
+        except OSError as error:
+            if error.errno not in RETRYABLE_WRITE_ERRORS:
+                raise
+            time.sleep(0.1)
+    return False
+
+
+def drain(fd: int, max_packets: int = 200) -> None:
+    """Read queued reports so the meter is not backlogged before a command."""
+    for _ in range(max_packets):
+        readable, _, _ = select.select([fd], [], [], 0.02)
+        if not readable:
+            return
+        os.read(fd, REPORT_SIZE)
 
 
 def main() -> int:
@@ -83,6 +114,7 @@ def main() -> int:
     stats = {
         "label": args.label,
         "start_epoch": time.time(),
+        "reports": 0,
         "samples": 0,
         "bad_crc": 0,
         "sum_v": 0.0,
@@ -102,9 +134,12 @@ def main() -> int:
 
     fd = os.open(args.device, os.O_RDWR)
     try:
-        os.write(fd, command(0x81, 0x8E))
-        os.write(fd, command(0x82, 0x96))
-        os.write(fd, command(0x82, 0x96))
+        drain(fd)
+        if not write_command(fd, CMD_INIT1) or not write_command(fd, CMD_INIT2):
+            raise OSError(errno.ETIMEDOUT, "meter did not accept the init commands")
+        time.sleep(0.05)
+        if not write_command(fd, CMD_INIT2):
+            raise OSError(errno.ETIMEDOUT, "meter did not accept the start command")
     except OSError as error:
         os.close(fd)
         print(f"meter did not accept the start commands: {error}", file=sys.stderr)
@@ -113,26 +148,40 @@ def main() -> int:
 
     start = time.monotonic()
     deadline = start + args.seconds
+    next_poll = start + POLL_INTERVAL_S
     last_packet = start
     last_progress = start
+    first_report = None
+    last_report = None
     bucket_start = start
     bucket = [0.0, 0.0, 0.0, 0]
+    poll_failures = 0
 
     try:
         with open(args.output, "w", buffering=1) as output:
             output.write("t_s,v_v,i_a,p_w\n")
             while not stop["requested"] and time.monotonic() < deadline:
-                readable, _, _ = select.select([fd], [], [], 0.5)
+                now = time.monotonic()
+                if now >= next_poll:
+                    if not write_command(fd, CMD_POLL):
+                        poll_failures += 1
+                    next_poll = now + POLL_INTERVAL_S
+
+                readable, _, _ = select.select([fd], [], [], min(0.1, max(0.0, next_poll - now)))
                 now = time.monotonic()
                 if not readable:
                     if now - last_packet > 5.0:
                         stats["error"] = "no meter reports for more than 5 s"
                         break
                     continue
+
                 report = os.read(fd, REPORT_SIZE)
                 last_packet = now
                 decoded = decode_report(report, stats)
                 if decoded:
+                    if first_report is None:
+                        first_report = now - start
+                    last_report = now - start
                     for index in range(decoded):
                         offset = 2 + 15 * index
                         voltage = int.from_bytes(report[offset:offset + 4], "little") / 100000.0
@@ -141,6 +190,7 @@ def main() -> int:
                         bucket[1] += current
                         bucket[2] += voltage * current
                         bucket[3] += 1
+
                 if now - bucket_start >= 1.0 and bucket[3]:
                     output.write("%.3f,%.5f,%.6f,%.6f\n" % (
                         now - start,
@@ -150,6 +200,7 @@ def main() -> int:
                     ))
                     bucket = [0.0, 0.0, 0.0, 0]
                     bucket_start = now
+
                 if now - last_progress >= 60.0:
                     count = stats["samples"]
                     print("  %.0fs: %d samples, %.2f mA, %.2f mW" % (
@@ -176,16 +227,23 @@ def main() -> int:
     expected = window_seconds * NOMINAL_SAMPLE_RATE_HZ
     avg_a = stats["sum_i"] / count if count else None
     avg_w = stats["sum_p"] / count if count else None
+    observed_rate = None
+    if stats["reports"] > 1 and first_report is not None and last_report is not None and last_report > first_report:
+        observed_rate = (stats["reports"] - 1) / (last_report - first_report)
     result = {
         "label": args.label,
         "start_epoch": stats["start_epoch"],
         "end_epoch": time.time(),
         "window_seconds": window_seconds,
         "wall_seconds": wall_seconds,
+        "poll_interval_s": POLL_INTERVAL_S,
+        "reports": stats["reports"],
         "samples": count,
         "expected_samples": expected,
         "sample_rate_hz": (count / window_seconds) if window_seconds else None,
+        "observed_report_rate_hz": observed_rate,
         "sample_coverage_pct": (100.0 * count / expected) if expected else None,
+        "poll_failures": poll_failures,
         "bad_crc": stats["bad_crc"],
         "avg_v": stats["sum_v"] / count if count else None,
         "avg_a": avg_a,

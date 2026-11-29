@@ -2,9 +2,10 @@
 
 **Status: incomplete.** The measurement session on 2026-11-28 built and flashed
 the baseline, verified the meter protocol, and captured a short diagnostic
-probe, but the meter detached from USB before the first 30-minute window. A
-2026-11-29 probe confirmed the meter and logger again, but no 30-minute average
-exists yet. The figures below are not a baseline and must not be quoted as one.
+probe, but the meter detached from USB before the first 30-minute window. Two
+2026-11-29 probes confirmed the meter and the logger, including the polling
+command that keeps the meter streaming, but no 30-minute average exists yet.
+The figures below are not a baseline and must not be quoted as one.
 
 The protocol and provenance are recorded here so the campaign can be resumed
 without re-deriving them. Tasks 1.3–5.2 in
@@ -15,7 +16,7 @@ without re-deriving them. Tasks 1.3–5.2 in
 
 | Item | Value |
 |---|---|
-| Date | 2026-11-28 |
+| Date | 2026-11-28 build/flash session; 2026-11-29 logger probes |
 | Firmware tag / commit | `v0.2.0` / `4584116129a9ea9ff7504ccc3d96642b697dee78` |
 | Build | `pio run -e adafruit_qtpy_esp32s2_idf` (ESP-IDF, platform `espressif32@7.1.3`) |
 | Firmware image | 1,523,882 B flash used (80.2 % of 1,900,544 B app partition); `firmware.bin` 1,524,240 B |
@@ -38,15 +39,16 @@ losses and do not represent the 3.3 V rail.
 For each run: boot the fixed firmware, associate, confirm MQTT and display
 operation, discard at least five minutes of warm-up, then measure exactly 30
 minutes. The meter streams four samples per 64-byte HID report at a nominal
-100 Hz and does not transmit integrated charge or energy. `scripts/measure_usb_power.py`
-CRC-checks every report and writes one CSV row per second plus a JSON summary.
-Average current and power are the arithmetic mean of the samples over the
-measured window; integrated charge is mean current × window seconds / 3.6
-(mAh), and integrated energy is mean power × window seconds / 3600 (Wh). The
-summary records window length, observed sample rate and coverage; a run with no
-reports for more than 5 s, bad CRC counts, or coverage materially below nominal
-is discarded and repeated, because the integration assumes roughly uniform
-sampling.
+100 Hz but only emits a finite burst unless the host polls it with
+`aa 83 ... 9e`. `scripts/measure_usb_power.py` polls once per second, reads every
+queued report, CRC-checks each one, and writes one CSV row per second plus a
+JSON summary. Average current and power are the arithmetic mean of the samples
+over the measured window; integrated charge is mean current × window seconds /
+3.6 (mAh), and integrated energy is mean power × window seconds / 3600 (Wh).
+The summary records window length, observed sample rate, coverage, bad-CRC
+count and poll failures; a run with no reports for more than 5 s, bad CRC
+counts, or coverage materially below nominal is discarded and repeated, because
+the integration assumes roughly uniform sampling.
 
 One variable changes per run. Application load is created only through the HTTP
 API (display interval, LED dark-mode threshold, MQTT interval, display off),
@@ -80,6 +82,11 @@ same recorded baseline configuration and is compared with B0.
    a sample interval as a whole hour). **This is diagnostic only, not a
    30-minute run.** Board serial/HTTP access was not restored, so no run could
    be configured or verified.
+7. A later 5.0 s probe validated the polling path: 127 reports / 508 CRC-valid
+   samples at 101.6 Hz with zero bad CRC and zero poll failures, mean 5.18892 V,
+   20.50 mA, 106.4 mW, 27.3 °C onboard temperature, derived 0.0285 mAh and
+   0.000148 Wh. This confirms that a 30-minute window can keep streaming; it is
+   still **diagnostic only**, not a baseline.
 
 ## Results
 

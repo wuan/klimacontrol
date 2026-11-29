@@ -103,19 +103,22 @@ board's regulator losses, not 3.3 V rail power.
 For each scenario: boot, associate, confirm MQTT and display operation, then
 discard a warm-up period (at least 5 minutes; 10 minutes preferred) and start
 the 30-minute window. The JT-UM120 streams four samples per 64-byte HID report
-at a nominal 100 Hz and does not transmit integrated charge or energy totals.
-`scripts/measure_usb_power.py` keeps one process open for the whole window,
-CRC-checks every report, writes 1 Hz CSV buckets, and writes a JSON summary.
+at a nominal 100 Hz, emits reports as a finite burst unless polled, and does
+not transmit integrated charge or energy totals. `scripts/measure_usb_power.py`
+keeps one process open for the whole window, polls `aa 83 ... 9e` once per
+second, drains every queued report, CRC-checks each one, writes 1 Hz CSV
+buckets, and writes a JSON summary.
 
 Average current and average power are the arithmetic mean of the decoded
 samples over the measured window. Integrated charge is mean current × window
 seconds / 3.6 (mAh); integrated energy is mean power × window seconds / 3600
-(Wh). The summary records the window length, observed sample rate and coverage.
-A run with no reports for more than 5 s, bad CRC counts, or coverage materially
-below the nominal 100 Hz is discarded and repeated, because integration over
-the wall-clock window assumes roughly uniform sampling. If the meter's own
-display shows integrated totals, record them as a cross-check only; the host
-integration is authoritative because it is the value the report can reproduce.
+(Wh). The summary records the window length, observed sample rate, coverage,
+bad-CRC count and poll failures. A run with no reports for more than 5 s, bad
+CRC counts, or coverage materially below the nominal 100 Hz is discarded and
+repeated, because integration over the wall-clock window assumes roughly
+uniform sampling. If the meter's own display shows integrated totals, record
+them as a cross-check only; the host integration is authoritative because it is
+the value the report can reproduce.
 
 A 30-minute window at a 60 s display interval contains at least 30 refreshes,
 and at the default 15 s MQTT interval at least 120 publish cycles, so it spans
@@ -284,6 +287,9 @@ values at the end and recorded.
   `wifi_power=8`, `wifi_sleep_mode=2` and `led_dark_after_s=60`, but the
   baseline must read the current values from the device. If any W run matches
   the baseline, it is skipped rather than measured twice.
-- **Is the nominal 100 Hz sample stream stable for 30 minutes?** The logger
-  records sample rate and coverage; a run with gaps or low coverage is
-  discarded. This is the reason a repeat baseline precedes the load ladder.
+- **Is the nominal 100 Hz sample stream stable for 30 minutes?** The 2026-11-29
+  polled probes observed about 101.6 Hz with zero bad CRC and zero poll
+  failures, so the polling path works. A 30-minute window is still unproven;
+  the logger records sample rate, coverage and poll failures, and a run with
+  gaps or low coverage is discarded. This is the reason a repeat baseline
+  precedes the load ladder.
