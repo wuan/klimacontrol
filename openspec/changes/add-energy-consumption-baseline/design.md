@@ -30,6 +30,27 @@ verified. The 2026-11-28 probe confirmed CRC-valid sample decoding, and
 serial, resolution and stated accuracy are recorded in the report's provenance
 table rather than assumed.
 
+## Measurement execution model
+
+The measurement campaign is a **host-side operation, not an agent turn**. A
+turn may update this change, the logger, or the runbook, but it SHALL NOT build,
+flash, or own a 30-minute window. The unit is preflashed with the target release
+before the campaign starts; verifying the version and configuration is part of
+the prerequisites.
+
+This separation is deliberate:
+
+- the orchestrator's turn limit is shorter than the campaign, so a window owned
+  by a turn is interrupted;
+- Docker binds `/dev/jtum120` and `/dev/qtpy2` when a container starts, so a
+  meter replug or board re-enumeration makes those nodes stale mid-turn;
+- a measurement host can keep one logger process alive across warm-up and the
+  full window without exposing a turn to a 30-minute timeout.
+
+The runbook is [`docs/POWER_MEASUREMENT_RUNBOOK.md`](../../../docs/POWER_MEASUREMENT_RUNBOOK.md).
+The measurement host needs meter access under one consistent udev group, HTTP
+access to the device on port 80 for the load ladder, and Python 3.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -57,13 +78,16 @@ table rather than assumed.
 
 ## Decisions
 
-### D1: Baseline build and unit
+### D1: Preflashed baseline unit
 
 Use the **current release build**: tag `v0.2.0`, built with
-`pio run -e adafruit_qtpy_esp32s2_idf`, flashed to one known unit. Record the
-tag, commit SHA, binary size and the `/api/status` version string. The IDF
-build is chosen because it is the release path and because its power management
-is the state future changes will be compared against.
+`pio run -e adafruit_qtpy_esp32s2_idf`, flashed to one known unit **before**
+the measurement campaign starts. Record the tag, commit SHA, binary size and
+the `/api/status` or boot-log version string. Building and flashing are
+prerequisites, not measurement steps; a measurement window never rebuilds or
+reflashes the unit. The IDF build is chosen because it is the release path and
+because its power management is the state future changes will be compared
+against.
 
 Use the Phase 4 test unit (MAC `48:27:e2:46:c4:e4`, device ID `46C4E4`) unless
 it is unavailable, in which case record the substitute unit's MAC and device
@@ -92,6 +116,13 @@ USB data must be verified during the session. If it does not, C1 cannot be
 measured with the meter inline; record that limitation rather than moving the
 meter outside the measured path and presenting the result as a console delta.
 
+**Wiring SHALL be verified before C1 is called the baseline.** The meter must
+carry the board's total USB-input current. If the board also receives VBUS from
+the data host, the meter only measures part of the load. The runbook records
+the exact arrangement (for example a data-only cable with VBUS blocked and the
+board powered from the meter output through the 5 V pad). Until that check
+passes, `C1` is a console-attached reference, not the baseline.
+
 Alternatives considered:
 
 - **Host-attached for every run** — easier logging, but folds USB CDC and host
@@ -106,9 +137,11 @@ board's regulator losses, not 3.3 V rail power.
 
 ### D3: A 30-minute window, integrated from decoded meter samples
 
-For each scenario: boot, associate, confirm MQTT and display operation, then
-discard a warm-up period (at least 5 minutes; 10 minutes preferred) and start
-the 30-minute window. The JT-UM120 streams four samples per 64-byte HID report
+For each scenario: start the preflashed unit, associate, confirm MQTT and
+display operation, then discard a warm-up period (at least 5 minutes; 10
+minutes preferred) and start the 30-minute window. The logger is started on the
+measurement host under `tmux`, `systemd-run`, or an equivalent long-lived
+process; it is not owned by an agent turn. The JT-UM120 streams four samples per 64-byte HID report
 at a nominal 100 Hz, emits reports as a finite burst unless polled, and does
 not transmit integrated charge or energy totals. `scripts/measure_usb_power.py`
 keeps one process open for the whole window, polls `aa 83 ... 9e` once per
@@ -158,6 +191,12 @@ The unit is a **current deployment**, not a factory-default unit: its stored
 values must be read from the device and recorded, never substituted with the
 compiled defaults. If a baseline value already equals a W-run value, that run is
 skipped and the report says so.
+
+The measurement host MUST reach the device's HTTP API on port 80. An
+outbound-only MQTT path is not sufficient for the load ladder, because the
+firmware's MQTT command surface does not expose display, LED, MQTT-interval or
+WiFi-power settings. If the host and device are on isolated VLANs, the network
+is a prerequisite to fix before the ladder, not a reason to infer deltas.
 
 Load ladder, each compared with the baseline. Application load is created only
 through the HTTP API; no external resistive load or extra sensor is added:
@@ -230,12 +269,23 @@ as estimates where they are still estimates. `docs/BUILD_PARITY_BASELINE.md`
 gains a dated cross-reference in §1.5/§Phase 4 stating that the measured
 baseline now exists, without changing the 2026-11-17 observations.
 
+Create `docs/POWER_MEASUREMENT_RUNBOOK.md` alongside the report. It records the
+preflashed-unit prerequisite, host-side udev/API access, the `tmux` or
+`systemd-run` logger command, the wiring checks, the load-ladder calls, and the
+recovery steps. The report links to it instead of embedding a turn-length
+procedure.
+
 Alternative considered: put the results in `POWER_OPTIMIZATION.md` directly.
 Rejected because that guide is advice and history; a baseline report with raw
 runs and provenance needs its own stable document.
 
 ## Risks / Trade-offs
 
+- **The orchestrator turn limit ends a run** → keep the logger outside the turn;
+  the unit is preflashed and the measurement host owns the window.
+- **A USB replug or board reset invalidates a fixed container node** → run the
+  logger on the host, not inside a container bound to `/dev/jtum120` or
+  `/dev/qtpy2`.
 - **Meter resolution is too coarse for small load deltas** → use integrated
   charge/energy over 30 minutes, and report sub-resolution deltas as not
   distinguishable; do not claim a saving.
@@ -266,11 +316,14 @@ This change deploys no firmware and has no runtime migration. The sequence is:
 
 | Phase | Work | Gate |
 |---|---|---|
-| 0 | Verify build/unit, meter, baseline configuration | Reproducible provenance recorded |
-| 1 | Measure baseline and console control | 30-minute windows complete; repeat run within meter resolution |
+| 0 | Flash the unit with `v0.2.0` (prerequisite), verify unit/meter/API/wiring, record baseline configuration | Reproducible provenance recorded; measurement host can reach `/dev/jtum120` and port 80 |
+| 1 | Measure baseline and console control on the host, outside a turn | 30-minute windows complete; repeat run within meter resolution |
 | 2 | Measure load ladder one change at a time | Each run resets to baseline; deltas recorded |
 | 3 | Write `docs/POWER_BASELINE.md` and update links | Every figure dated, attributed and labelled measured/estimate |
 | 4 | Validate OpenSpec and review docs | `openspec validate --all --strict` green |
+
+The measurement host, not an agent turn, owns phase 1–2. A turn that prepares
+the campaign must not start a 30-minute window.
 
 Rollback is simply discarding the measurement branch/document; no device state
 is migrated. The unit's configuration is restored to its pre-measurement
@@ -293,6 +346,13 @@ values at the end and recorded.
   enumerated its own USB CDC on a separate capture-host port while the meter
   measured its power draw. `C1` is therefore measurable as the console-attached
   run; `B0` needs a charge-only cable so the board's CDC is not enumerated.
+- **Is the board powered only through the meter?** **Open.** The exact cable
+  arrangement was not recorded, and the meter and board enumerated on separate
+  host ports. Verify that the data path does not also supply VBUS; until then,
+  `C1` is provisional for the baseline. This is the first check before `B0`.
+- **Can the measurement host reach the device?** **Open.** The host is on an
+  isolated VLAN and port 80 was refused. The network must be relocated or a
+  firewall rule added before the load ladder; MQTT alone is not enough.
 - **What is the unit's actual stored configuration?** Recorded from the boot log
   and MQTT for this session: `wifi_power=8`, `wifi_sleep_mode=2`
   (`MAX_MODEM`), display enabled at 60 s, MQTT enabled with prefix

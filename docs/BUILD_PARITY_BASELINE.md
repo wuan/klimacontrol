@@ -226,8 +226,9 @@ are dated March 2026 and are not attributable to `v0.1.29-1-gd54e097`:
 Phase 4 must replace both with meter readings taken on the same unit and
 recorded against the build under test.
 
-**2026-11-29 follow-up:** a measured USB-input baseline now exists for the IDF
-build on the Phase 4 unit (`v0.2.0`, 30 minutes, USB CDC attached):
+**2026-11-29 follow-up:** a measured USB-input reference now exists for the IDF
+build on the Phase 4 unit (`v0.2.0`, 30 minutes, USB CDC attached), pending the
+wiring check that the meter carries the board's total input current:
 **20.99 mA / 108.9 mW** average. The statements above remain true for their
 2026-11-17 date; the charger-only `B0` run and the API load ladder are still
 open. See [`docs/POWER_BASELINE.md`](POWER_BASELINE.md).
@@ -440,8 +441,8 @@ the status LED all remain functional with DFS enabled.
 **2026-11-29 follow-up:** the missing current measurement was taken on the same
 unit with the JT-UM120: 30 minutes of `v0.2.0` at the USB input averaged
 **20.99 mA / 108.9 mW** with USB CDC attached, display enabled at 60 s, TX power
-8 dBm and `MAX_MODEM`. This does not rewrite the 2026-11-17 observation; it
-supplies the meter reading that observation lacked. See
+8 dBm and `MAX_MODEM`. The result is provisional until the power/data wiring is
+verified; it does not rewrite the 2026-11-17 observation. See
 [`docs/POWER_BASELINE.md`](POWER_BASELINE.md).
 
 ### 4.2 Automatic light sleep (reverted: idle-task assertion)

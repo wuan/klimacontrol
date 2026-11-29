@@ -19,6 +19,14 @@ regression cannot be shown to have hurt.
   30-minute average integrated from the meter's decoded samples per scenario, a
   fixed firmware build and configuration, and recorded provenance (meter model,
   serial, resolution and accuracy, supply, unit, ambient conditions).
+- Separate measurement from the agent workflow. The unit is **preflashed with
+  the target release as a prerequisite**; a turn may prepare documentation or
+  tooling, but the 30-minute logger runs on the measurement host, outside the
+  turn. This avoids the turn time limit and fixed Docker device nodes going
+  stale when the meter or board re-enumerates.
+- Require a wiring check before calling a run the baseline. The meter must carry
+  the board's total USB-input current; if the data host also supplies VBUS, the
+  reading is only a partial load.
 - Measure a **baseline** on the current release build and a **console-attached
   control run**, so the USB CDC console's own draw is not silently folded into
   the baseline.
@@ -57,10 +65,12 @@ None.
 
 ## Impact
 
-- **Documentation**: new `docs/POWER_BASELINE.md`; edits to
-  `POWER_OPTIMIZATION.md` and `docs/BUILD_PARITY_BASELINE.md`.
-- **Tooling**: new host-side logger `scripts/measure_usb_power.py` for the
-  JT-UM120 hidraw interface. It is a measurement tool, not part of the firmware.
+- **Documentation**: new `docs/POWER_BASELINE.md` and
+  `docs/POWER_MEASUREMENT_RUNBOOK.md`; edits to `POWER_OPTIMIZATION.md` and
+  `docs/BUILD_PARITY_BASELINE.md`.
+- **Tooling**: host-side logger `scripts/measure_usb_power.py` for the JT-UM120
+  hidraw interface and its fake-report unit tests. The measurement is run on
+  the host, not by an agent turn; flashing the target release is a prerequisite.
 - **Firmware**: none.
 - **Hardware**: one known QT Py ESP32-S2 unit, the available Joy-IT JT-UM120
   USB multimeter (FNIRSI FNB58-compatible, serial `077B70348830`), a 5 V USB

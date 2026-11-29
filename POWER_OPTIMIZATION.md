@@ -22,12 +22,13 @@ ceiling:
 Measured evidence lives in `docs/BUILD_PARITY_BASELINE.md` §"Phase 4
 power-management experiments". The PM mode counters show 40 MHz (`APB_MIN`) for
 more than half of a 213 s window, with WiFi holding the APB lock for the rest.
-A 2026-11-29 USB-input baseline now exists: `C1` measured **20.99 mA /
+A 2026-11-29 USB-input reference now exists: `C1` measured **20.99 mA /
 108.9 mW** over 30 minutes with the USB CDC console attached (display enabled,
 TX power 8 dBm, `MAX_MODEM`), and `C1-repeat` measured **20.84 mA / 108.2 mW**
-(0.7 % lower). See `docs/POWER_BASELINE.md`. The charger-only `B0` run and the
-API load ladder are still open, so any mA figure below for a state that was not
-measured remains a planning estimate, not a measurement of this build.
+(0.7 % lower). See `docs/POWER_BASELINE.md`. The wiring check, charger-only `B0`
+run and API load ladder are still open, so the figure is a console-attached
+reference, not the baseline, and any mA figure below for a state that was not
+measured remains a planning estimate.
 
 ### Recommended next steps
 
@@ -331,9 +332,10 @@ before adding `-O3` pragmas or changing queue depth.
 **Measured reference (2026-11-29):** `C1` on the Phase 4 unit measured
 **20.99 mA / 108.9 mW** at the USB input over 30 minutes, with USB CDC attached,
 display enabled at 60 s, TX power 8 dBm and `MAX_MODEM`; `C1-repeat` measured
-20.84 mA / 108.2 mW. Use [`docs/POWER_BASELINE.md`](docs/POWER_BASELINE.md) for
-the provenance and raw runs. The charger-only `B0` and the API load ladder
-remain open.
+20.84 mA / 108.2 mW. The result is provisional until the wiring check confirms
+the meter carries the board's total input current. Use
+[`docs/POWER_BASELINE.md`](docs/POWER_BASELINE.md) for the provenance and raw
+runs. The charger-only `B0` and the API load ladder remain open.
 
 **Equipment needed:**
 - USB power meter (measure mA)
@@ -402,7 +404,7 @@ remain open.
 
 | Change | Where | Effect | Status |
 |--------|-------|--------|--------|
-| USB-input baseline | JT-UM120, `v0.2.0` | 20.99 mA / 108.9 mW (`C1`), 20.84 mA / 108.2 mW (`C1-repeat`), console attached | ✅ measured 2026-11-29 |
+| USB-input reference | JT-UM120, `v0.2.0` | 20.99 mA / 108.9 mW (`C1`), 20.84 mA / 108.2 mW (`C1-repeat`), console attached; wiring pending | ✅ measured 2026-11-29, provisional |
 | DFS 80/40 MHz | `sdkconfig.defaults`, `main.cpp` | 54% of a 213 s window at 40 MHz | ✅ IDF only, kept |
 | Automatic light sleep | `CONFIG_FREERTOS_USE_TICKLESS_IDLE` | ~93% sleep, then idle-task `vTaskStepTick` panic | ❌ IDF only, reverted |
 | WiFi sleep mode | `WifiStation::applyEnergyConfig()` | configurable; observation pending | ⚠️ 4.3 open |
@@ -411,6 +413,7 @@ remain open.
 | LED dark mode + rail off | `DarkModeStatusLed` | 1–3 mA estimate | ✅ done |
 | NTP interval | `NtpSync` | 3600 s; <1 mA estimate | ✓ keep |
 
-**No total mA saving is quoted**: the 2026-11-29 `C1` baseline measured
-20.99 mA / 108.9 mW, but the load ladder and charger-only `B0` run are still
-open. The old 20–40 mA estimate is not a result of the Phase 4 build.
+**No total mA saving is quoted**: the 2026-11-29 `C1` reference measured
+20.99 mA / 108.9 mW, but the wiring check, load ladder and charger-only `B0`
+run are still open. The old 20–40 mA estimate is not a result of the Phase 4
+build.
