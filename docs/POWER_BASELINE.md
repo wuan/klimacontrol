@@ -239,6 +239,15 @@ frozen FIFO). Because a replug changes the `hidraw` node, do not run the logger
 inside a container whose `/dev/jtum120` was fixed at creation. See
 [`POWER_MEASUREMENT_RUNBOOK.md`](POWER_MEASUREMENT_RUNBOOK.md).
 
+For the parameter ladder, `scripts/run_power_campaign.py` applies the API
+setting, verifies it, waits for the restart/warm-up, runs the logger, and
+restores the baseline:
+
+```sh
+python3 scripts/run_power_campaign.py --device "$DEVICE" \
+  --runs L1 L2 L3 L4 W2 W3
+```
+
 To obtain `B0`, disconnect the board's USB data host or use a charge-only cable
 or data-blocking adapter on the data path, so the board's USB CDC is not
 enumerated while power still comes through the meter. Record that arrangement

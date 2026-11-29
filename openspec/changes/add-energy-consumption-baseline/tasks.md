@@ -161,8 +161,12 @@ already stores a W value, skip that W run and record why.
       window so the averages can be checked from data. **Pending:** the
       measured artifacts are not in the repository.
 - [x] 4.7 Run `openspec validate --all --strict --no-interactive` and verify it
-      passes; run the USB meter logger unit tests and the repository's
-      documentation/format checks.
+      passes; run the USB meter logger and campaign-wrapper unit tests and the
+      repository's documentation/format checks.
+- [x] 4.8 Add `scripts/run_power_campaign.py` to apply one API setting per run,
+      verify it, wait for restart/warm-up, run the 30-minute logger, and restore
+      the baseline. Verified with `--dry-run` and a short L1 smoke run; the
+      wrapper refuses `B0` while `lsusb` still shows the board CDC.
 
 ## 5. Close out
 

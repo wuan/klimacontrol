@@ -71,6 +71,40 @@ Start the logger only after at least five minutes of warm-up. Do not start it
 from inside an agent turn: the orchestrator's turn limit can end the turn while
 the logger is still running.
 
+## Automated parameter runs
+
+For the load ladder, `scripts/run_power_campaign.py` applies one API setting,
+verifies it, waits for any restart and the warm-up, runs the logger, and
+restores the baseline before the next run:
+
+```sh
+python3 scripts/run_power_campaign.py \
+  --device http://192.168.110.243 \
+  --runs L1 L2 L3 L4 W2 W3
+```
+
+Defaults are `--seconds 1800`, `--warmup 300`, and `--output-dir measurements`.
+It writes `baseline-*.json`, `run-<label>.csv/json`, and
+`campaign-summary.json`.
+
+Useful options:
+
+```sh
+# Show the plan without changing the device.
+python3 scripts/run_power_campaign.py \
+  --device http://192.168.110.243 \
+  --runs L1 W2 --dry-run
+
+# A short smoke run; not a baseline.
+python3 scripts/run_power_campaign.py \
+  --device http://192.168.110.243 \
+  --runs L1 --seconds 2 --warmup 0
+```
+
+`B0` and `C1` labels are accepted but do not apply an API setting. Before `B0`,
+the wrapper checks `lsusb` and refuses to run if the QT Py CDC is still present;
+the power-only wiring itself remains a manual prerequisite.
+
 ## Baseline configuration
 
 Capture the device configuration before changing anything:

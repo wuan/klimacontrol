@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run USB meter logger tests
+      - name: Run power measurement tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
       - name: Install clang-format 19 and shellcheck

@@ -91,6 +91,21 @@ This is still outside an agent turn, but the container's device node is fixed
 when it starts. If the meter is replugged, restart the container so it resolves
 the new `hidraw` minor.
 
+For the load ladder, `scripts/run_power_campaign.py` wraps the API change,
+verification, restart/warm-up, measurement, and baseline restore:
+
+```sh
+python3 scripts/run_power_campaign.py \
+  --device http://192.168.110.243 \
+  --runs L1 L2 L3 L4 W2 W3
+```
+
+It defaults to 30-minute windows and a 5-minute warm-up, writes baseline
+snapshots and `campaign-summary.json`, and skips a run whose setting already
+matches the baseline. Use `--dry-run` to inspect the plan without changing the
+device. `B0`/`C1` are accepted labels with no API patch; `B0` is refused if
+`lsusb` still shows the QT Py CDC, but the power-only wiring remains manual.
+
 Run `B0` with the board's USB CDC not enumerated: disconnect the data host or
 use a charge-only cable/data-blocking adapter on the data path, while power
 still comes through the meter. Run `C1` with the console data path attached. The

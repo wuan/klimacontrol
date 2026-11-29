@@ -69,7 +69,9 @@ None.
   `docs/POWER_MEASUREMENT_RUNBOOK.md`; edits to `POWER_OPTIMIZATION.md` and
   `docs/BUILD_PARITY_BASELINE.md`.
 - **Tooling**: host-side logger `scripts/measure_usb_power.py` for the JT-UM120
-  hidraw interface and its fake-report unit tests. The measurement is run on
+  hidraw interface, its fake-report unit tests, and
+  `scripts/run_power_campaign.py` to apply one API setting per run, verify the
+  restart/warm-up, measure, and restore the baseline. The measurement is run on
   the host, not by an agent turn; flashing the target release is a prerequisite.
 - **Firmware**: none.
 - **Hardware**: one known QT Py ESP32-S2 unit, the available Joy-IT JT-UM120

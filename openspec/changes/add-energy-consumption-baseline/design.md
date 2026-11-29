@@ -198,6 +198,12 @@ firmware's MQTT command surface does not expose display, LED, MQTT-interval or
 WiFi-power settings. If the host and device are on isolated VLANs, the network
 is a prerequisite to fix before the ladder, not a reason to infer deltas.
 
+A host-side wrapper, `scripts/run_power_campaign.py`, applies one patch,
+verifies it, waits for a restart/warm-up, runs the meter logger, and restores
+the baseline. It skips a run whose patch already matches the baseline, and it
+refuses `B0` while `lsusb` still shows the board CDC. It does not change the
+meter wiring.
+
 Load ladder, each compared with the baseline. Application load is created only
 through the HTTP API; no external resistive load or extra sensor is added:
 
