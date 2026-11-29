@@ -52,8 +52,9 @@
       API was unreachable during the measured windows.
 - [x] 1.6 Confirm how the JT-UM120 reports a 30-minute average. Resolved: it
       streams four voltage/current samples per 64-byte report at a nominal
-      100 Hz and does not transmit integrated totals; `scripts/
-      measure_usb_power.py` polls `aa 83 ... 9e` once per second, CRC-checks
+      100 Hz and does not transmit integrated totals;
+      `scripts/measure_usb_power.py` polls `aa 83 ... 9e` once per second,
+      CRC-checks
       every report, averages the samples over the measured window, and derives
       charge and energy from the window-integrated means. `C1` decoded 180,008
       samples at 100.0 Hz with no poll failures.
@@ -75,10 +76,10 @@
       second 30-minute window; compare the difference with the meter
       resolution. **Blocked:** no `B0` window yet. `C1-repeat` is not a
       `B0-repeat`.
-- [x] 2.3 Measure C1: same baseline with the board's USB CDC enumerated over a
-      data path verified in task 1.4; record the 30-minute average and the delta
-      from B0. `C1` measured 20.994 mA / 108.933 mW; the delta from `B0` is
-      unavailable and the result is provisional until task 1.4 passes.
+- [x] 2.3 Measure C1: same baseline with the board's USB CDC enumerated;
+      record the 30-minute average and the delta from B0. `C1` measured
+      20.994 mA / 108.933 mW; the delta from `B0` is unavailable, and the result
+      is provisional until task 1.4 verifies the data path and power wiring.
 - [x] 2.4 Measure C1-repeat: repeat the console-attached run and record the
       difference from `C1` against the meter resolution and observed variation.
       `C1-repeat` measured 20.842 mA / 108.153 mW, −0.72 % from `C1`.
