@@ -75,6 +75,22 @@ tmux new-session -d -s power-c1 \
 for the whole window. Do not start it from inside a turn that may be terminated
 at 30 minutes.
 
+If the measurement host cannot grant the operator `dialout` membership, the
+same host-side run can use Docker without joining a group on the host:
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" \
+  --group-add "$(getent group dialout | cut -d: -f3)" \
+  --device /dev/jtum120:/dev/jtum120 \
+  -v "$PWD:/work" -w /work python:3.12-slim \
+  python3 scripts/measure_usb_power.py --seconds 1800 \
+    --output run-c1.csv --summary run-c1.json --label C1
+```
+
+This is still outside an agent turn, but the container's device node is fixed
+when it starts. If the meter is replugged, restart the container so it resolves
+the new `hidraw` minor.
+
 Run `B0` with the board's USB CDC not enumerated: disconnect the data host or
 use a charge-only cable/data-blocking adapter on the data path, while power
 still comes through the meter. Run `C1` with the console data path attached. The
