@@ -16,9 +16,9 @@ regression cannot be shown to have hurt.
 
 - Define one measurement protocol: the available Joy-IT JT-UM120 USB multimeter
   (FNIRSI FNB58-compatible) inline between a 5 V supply and the board, a
-  30-minute integrated-energy average per scenario, a fixed firmware build and
-  configuration, and recorded provenance (meter model, serial, resolution and
-  accuracy, supply, unit, ambient conditions).
+  30-minute average integrated from the meter's decoded samples per scenario, a
+  fixed firmware build and configuration, and recorded provenance (meter model,
+  serial, resolution and accuracy, supply, unit, ambient conditions).
 - Measure a **baseline** on the current release build and a **console-attached
   control run**, so the USB CDC console's own draw is not silently folded into
   the baseline.
@@ -29,9 +29,13 @@ regression cannot be shown to have hurt.
   alternative values, because those settings are the other power-relevant
   controls the firmware exposes.
 - Publish the raw runs, averages, deltas and caveats in `docs/POWER_BASELINE.md`.
+  The document starts as a status and provenance record; it becomes the baseline
+  report only once the 30-minute windows exist.
 - Update `POWER_OPTIMIZATION.md` and the power sections of
   `docs/BUILD_PARITY_BASELINE.md` to link to the measured baseline and stop
-  presenting planning estimates as the only available figures.
+  presenting planning estimates as the only available figures — but only after
+  the measured runs land, so an unfinished campaign is never presented as a
+  result.
 - Keep the historical 2026-11-17 parity record intact; the new document
   supersedes its unmeasured power items without rewriting what was observed
   then.
@@ -55,7 +59,9 @@ None.
 
 - **Documentation**: new `docs/POWER_BASELINE.md`; edits to
   `POWER_OPTIMIZATION.md` and `docs/BUILD_PARITY_BASELINE.md`.
-- **Firmware/source**: none.
+- **Tooling**: new host-side logger `scripts/measure_usb_power.py` for the
+  JT-UM120 hidraw interface. It is a measurement tool, not part of the firmware.
+- **Firmware**: none.
 - **Hardware**: one known QT Py ESP32-S2 unit, the available Joy-IT JT-UM120
   USB multimeter (FNIRSI FNB58-compatible, serial `077B70348830`), a 5 V USB
   supply, and the existing display/LED/sensor hardware used at baseline.

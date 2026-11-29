@@ -6,9 +6,9 @@ commands below it streams four samples per report at a nominal 100 samples/s.
 Each 15-byte sample carries voltage and current in 1e-5 units and the meter's
 onboard temperature in 0.1 C.
 
-The meter does not transmit integrated charge or energy. This logger
-integrates them on the host at the device's nominal 100 Hz sample rate, which
-is the method recorded in docs/POWER_BASELINE.md.
+The meter does not transmit integrated charge or energy. This logger averages
+the decoded samples over the measured wall-clock window and derives charge and
+energy from those means, which is the method recorded in docs/POWER_BASELINE.md.
 
 Keep one process running for a whole measurement window. The meter's USB FIFO
 can freeze if a consumer stops reading while it is streaming; if that happens,
@@ -30,8 +30,8 @@ import sys
 import time
 
 DEFAULT_DEVICE = "/dev/jtum120"
-SAMPLE_INTERVAL_S = 0.01
 REPORT_SIZE = 64
+NOMINAL_SAMPLE_RATE_HZ = 100.0
 
 
 def crc8(data: bytes) -> int:
@@ -160,7 +160,10 @@ def main() -> int:
                     ), flush=True)
                     last_progress = now
     finally:
-        # Drain briefly so the meter's FIFO does not stay full.
+        # The measurement window ends before the drain: draining exists only
+        # to leave the meter's FIFO empty, and its samples are not part of the
+        # run.
+        window_seconds = time.monotonic() - start
         drain_until = time.monotonic() + 0.5
         while time.monotonic() < drain_until:
             readable, _, _ = select.select([fd], [], [], 0.1)
@@ -168,25 +171,30 @@ def main() -> int:
                 os.read(fd, REPORT_SIZE)
         os.close(fd)
 
-    elapsed = time.monotonic() - start
+    wall_seconds = time.monotonic() - start
     count = stats["samples"]
-    expected = args.seconds * 100.0
+    expected = window_seconds * NOMINAL_SAMPLE_RATE_HZ
+    avg_a = stats["sum_i"] / count if count else None
+    avg_w = stats["sum_p"] / count if count else None
     result = {
         "label": args.label,
         "start_epoch": stats["start_epoch"],
         "end_epoch": time.time(),
-        "wall_seconds": elapsed,
+        "window_seconds": window_seconds,
+        "wall_seconds": wall_seconds,
         "samples": count,
         "expected_samples": expected,
+        "sample_rate_hz": (count / window_seconds) if window_seconds else None,
         "sample_coverage_pct": (100.0 * count / expected) if expected else None,
         "bad_crc": stats["bad_crc"],
         "avg_v": stats["sum_v"] / count if count else None,
-        "avg_a": stats["sum_i"] / count if count else None,
-        "avg_ma": 1000.0 * stats["sum_i"] / count if count else None,
-        "avg_w": stats["sum_p"] / count if count else None,
-        "avg_mw": 1000.0 * stats["sum_p"] / count if count else None,
-        "charge_mah": 1000.0 * stats["sum_i"] * SAMPLE_INTERVAL_S if count else None,
-        "energy_wh": stats["sum_p"] * SAMPLE_INTERVAL_S / 3600.0 if count else None,
+        "avg_a": avg_a,
+        "avg_ma": 1000.0 * avg_a if avg_a is not None else None,
+        "avg_w": avg_w,
+        "avg_mw": 1000.0 * avg_w if avg_w is not None else None,
+        # A*s / 3.6 = mAh; W*s / 3600 = Wh.
+        "charge_mah": avg_a * window_seconds / 3.6 if avg_a is not None else None,
+        "energy_wh": avg_w * window_seconds / 3600.0 if avg_w is not None else None,
         "max_a": stats["max_i"],
         "max_w": stats["max_p"],
         "avg_temp_c": stats["sum_t"] / count if count else None,

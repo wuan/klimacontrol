@@ -21,9 +21,13 @@ rewritten.
 
 The meter now available for the measurement session is a **Joy-IT JT-UM120**
 (FNIRSI FNB58-compatible, USB ID `2e3c:5558`, serial `077B70348830`). It is a
-USB pass-through meter with integrated charge/energy logging; its model, serial,
-resolution and stated accuracy are recorded in the report's provenance table
-rather than assumed.
+USB pass-through meter that streams voltage/current samples; it does not
+transmit integrated charge or energy, so the host logger integrates them. The
+2026-11-28 probe confirmed CRC-valid sample decoding, and a 2026-11-29 probe
+validated the logger over 304 samples, but the data-path arrangement for the
+console control run still has to be verified. Its model, serial, resolution and
+stated accuracy are recorded in the report's provenance table rather than
+assumed.
 
 ## Goals / Non-Goals
 
@@ -94,18 +98,24 @@ Alternatives considered:
 The report SHALL state that the figures are USB-input power and include the
 board's regulator losses, not 3.3 V rail power.
 
-### D3: Integrated energy over a 30-minute window
+### D3: A 30-minute window, integrated from decoded meter samples
 
 For each scenario: boot, associate, confirm MQTT and display operation, then
 discard a warm-up period (at least 5 minutes; 10 minutes preferred) and start
-the 30-minute window. Record the meter's start and end integrated charge
-(mAh) and energy (Wh) where available, plus instantaneous current at the
-start/end if the meter displays it. Average current is integrated charge
-divided by 0.5 h; average power is integrated energy divided by 0.5 h. If the
-meter reports charge but not energy, derive average power from the recorded
-average voltage and current and state that assumption. If the meter only
-exposes instantaneous readings, sample at a fixed interval (at most 30 s) and
-report the arithmetic mean, stating the sampling method.
+the 30-minute window. The JT-UM120 streams four samples per 64-byte HID report
+at a nominal 100 Hz and does not transmit integrated charge or energy totals.
+`scripts/measure_usb_power.py` keeps one process open for the whole window,
+CRC-checks every report, writes 1 Hz CSV buckets, and writes a JSON summary.
+
+Average current and average power are the arithmetic mean of the decoded
+samples over the measured window. Integrated charge is mean current × window
+seconds / 3.6 (mAh); integrated energy is mean power × window seconds / 3600
+(Wh). The summary records the window length, observed sample rate and coverage.
+A run with no reports for more than 5 s, bad CRC counts, or coverage materially
+below the nominal 100 Hz is discarded and repeated, because integration over
+the wall-clock window assumes roughly uniform sampling. If the meter's own
+display shows integrated totals, record them as a cross-check only; the host
+integration is authoritative because it is the value the report can reproduce.
 
 A 30-minute window at a 60 s display interval contains at least 30 refreshes,
 and at the default 15 s MQTT interval at least 120 publish cycles, so it spans
@@ -125,15 +135,20 @@ Baseline configuration, recorded from the device rather than assumed:
 
 | Setting | Baseline value |
 |---|---|
-| Firmware | `v0.2.0`, IDF build |
+| Firmware | `v0.2.0`, IDF build, version string and commit recorded from `/api/status` |
 | Meter | Joy-IT JT-UM120 (FNIRSI FNB58-compatible), serial `077B70348830`, firmware/resolution/accuracy recorded |
-| Display | enabled, interval as stored (record it; expected 60 s), current rotation/fields |
-| WiFi TX power | as stored on the unit (record it; expected `52`, 13 dBm) |
-| WiFi sleep mode | as stored on the unit (record it; expected `0`, `WIFI_PS_NONE`) |
-| LED dark mode | as stored on the unit (record it) |
-| MQTT | enabled, interval as stored (record it; expected 15 s), publishing |
+| Display | as stored on the unit (record enabled/disabled, interval and fields). The Phase 4 unit had it enabled at 60 s, but this is not assumed |
+| WiFi TX power | as stored on the unit (record it). The Phase 4 unit held `8` (2 dBm); if the baseline still holds `8`, skip W1 |
+| WiFi sleep mode | as stored on the unit (record it). The Phase 4 unit held `2` (`MAX_MODEM`); if the baseline still holds `2`, skip W4 |
+| LED dark mode | as stored on the unit (record it). The Phase 4 unit held `60` s |
+| MQTT | enabled, interval as stored (record it; the default is 15 s), publishing |
 | Sensors | whatever is attached (record the set; do not change it during the ladder) |
 | Console | not attached for the primary run |
+
+The unit is a **current deployment**, not a factory-default unit: its stored
+values must be read from the device and recorded, never substituted with the
+compiled defaults. If a baseline value already equals a W-run value, that run is
+skipped and the report says so.
 
 Load ladder, each compared with the baseline. Application load is created only
 through the HTTP API; no external resistive load or extra sensor is added:
@@ -174,10 +189,10 @@ Alternatives considered:
 Record the meter model (Joy-IT JT-UM120, FNIRSI FNB58-compatible), serial,
 current/energy resolution, and stated accuracy. A delta smaller than the
 resolution or repeat-run variation SHALL be reported as **not distinguishable
-with this instrument**, not as zero and not as a saving. Where the meter
-provides both instantaneous and integrated readings, the integrated value is
-authoritative for the 30-minute average; instantaneous figures are context
-only.
+with this instrument**, not as zero and not as a saving. The window-integrated
+mean from the logger is authoritative for the 30-minute average; instantaneous
+peaks and the meter's own display values are context only. Sub-resolution deltas
+are not rounded up into a claim.
 
 The report SHALL include the device state at the start and end of every run:
 version, uptime, RSSI/channel, IP, display interval and refresh count estimate,
@@ -257,7 +272,18 @@ values at the end and recorded.
   is created only through the HTTP API (display refresh, LED, MQTT cadence,
   display off), plus a comparison of the stored WiFi TX power and WiFi sleep
   mode settings. An external resistive load on the 3.3 V rail is out of scope.
-- **What is the meter's resolution and accuracy?** The model and serial are
-  known (Joy-IT JT-UM120, FNIRSI FNB58-compatible, serial `077B70348830`); the
-  resolution and accuracy are recorded during the measurement session. If it
-  cannot integrate over 30 minutes, the sampling fallback in D3 applies.
+- **What is the meter's resolution and accuracy?** Resolved and recorded:
+  V/A/W resolution `0.00001`, capacity `0.00001 Ah`, energy `0.00001 Wh`;
+  V ±(0.2 ‰ + 2 digits), A/W ±(0.5 ‰ + 2 digits), capacity ±(1.0 % + 2
+  digits), energy ±(1.2 % + 3 digits). These are specifications, not a
+  calibration certificate; repeat-run variation in D4 is the operative bound.
+- **Does the JT-UM120 pass USB data to a downstream host?** Not yet verified.
+  The console control run C1 needs a data path through or around the meter; the
+  arrangement is recorded so the run is reproducible.
+- **What is the unit's actual stored configuration?** The Phase 4 unit held
+  `wifi_power=8`, `wifi_sleep_mode=2` and `led_dark_after_s=60`, but the
+  baseline must read the current values from the device. If any W run matches
+  the baseline, it is skipped rather than measured twice.
+- **Is the nominal 100 Hz sample stream stable for 30 minutes?** The logger
+  records sample rate and coverage; a run with gaps or low coverage is
+  discarded. This is the reason a repeat baseline precedes the load ladder.
