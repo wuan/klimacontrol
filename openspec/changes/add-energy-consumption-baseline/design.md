@@ -288,18 +288,18 @@ values at the end and recorded.
   capacity or energy accuracy figure, so only their resolution is claimed.
   These are specifications, not a calibration certificate; repeat-run variation
   in D4 is the operative bound.
-- **Does the JT-UM120 pass USB data to a downstream host?** Not yet verified;
-  the manual documents only power inputs/outputs and a separate Micro-USB PC
-  interface. The console control run C1 needs a data path through the meter. If
-  the meter cannot carry USB data, C1 is recorded as not measurable with this
-  instrument instead of moving the meter outside the measured path.
-- **What is the unit's actual stored configuration?** The Phase 4 unit held
-  `wifi_power=8`, `wifi_sleep_mode=2` and `led_dark_after_s=60`, but the
-  baseline must read the current values from the device. If any W run matches
-  the baseline, it is skipped rather than measured twice.
-- **Is the nominal 100 Hz sample stream stable for 30 minutes?** The 2026-11-29
-  5 s polled probe observed about 101.6 Hz with zero bad CRC and zero poll
-  failures, so the polling path works. A 30-minute window is still unproven;
-  the logger records sample rate, coverage and poll failures, and a run with
-  gaps or low coverage is discarded. This is the reason a repeat baseline
-  precedes the load ladder.
+- **Does the JT-UM120 pass USB data to a downstream host?** Resolved: no. The
+  meter's Micro-USB PC interface is separate from its power path, and the board
+  enumerated its own USB CDC on a separate capture-host port while the meter
+  measured its power draw. `C1` is therefore measurable as the console-attached
+  run; `B0` needs a charge-only cable so the board's CDC is not enumerated.
+- **What is the unit's actual stored configuration?** Recorded from the boot log
+  and MQTT for this session: `wifi_power=8`, `wifi_sleep_mode=2`
+  (`MAX_MODEM`), display enabled at 60 s, MQTT enabled with prefix
+  `sensors_test/Test`; `led_dark_after_s` could not be read because the web API
+  was unreachable. W1 and W4 match the baseline and would be skipped.
+- **Is the nominal 100 Hz sample stream stable for 30 minutes?** Resolved for
+  both windows: `C1` decoded 180,008 samples in 1800.6 s and `C1-repeat`
+  decoded 180,020 samples in 1800.0 s, each at 100.0 % coverage, zero bad CRC
+  and zero poll failures. The logger records sample rate, coverage and poll
+  failures, and a run with gaps or low coverage is discarded.

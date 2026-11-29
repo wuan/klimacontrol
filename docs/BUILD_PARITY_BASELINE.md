@@ -226,6 +226,12 @@ are dated March 2026 and are not attributable to `v0.1.29-1-gd54e097`:
 Phase 4 must replace both with meter readings taken on the same unit and
 recorded against the build under test.
 
+**2026-11-29 follow-up:** a measured USB-input baseline now exists for the IDF
+build on the Phase 4 unit (`v0.2.0`, 30 minutes, USB CDC attached):
+**20.99 mA / 108.9 mW** average. The statements above remain true for their
+2026-11-17 date; the charger-only `B0` run and the API load ladder are still
+open. See [`docs/POWER_BASELINE.md`](POWER_BASELINE.md).
+
 Display refresh cadence is known and attributable: the display is disabled on
 this unit (`/api/display`: `enabled=false`, `interval=60`), so it performs no
 refreshes. The baseline cadence is therefore "none"; any later display-enabled
@@ -425,11 +431,18 @@ attributed window; it is not a current measurement. The dump leaves ~83 s
 unattributed (the interval before the first mode switch), so the percentages
 are deliberately not converted into a mA estimate.
 
-**Idle/transmit current was not measured**: no meter or shunt is connected to
-the capture host. The ~80–120 mA / ~200–250 mA figures in
+**Idle/transmit current was not measured** on 2026-11-17: no meter or shunt was
+connected to the capture host. The ~80–120 mA / ~200–250 mA figures in
 `POWER_OPTIMIZATION.md` remain dated planning estimates, not measurements of
 this build. The experiment is **kept** because HTTP, MQTT, mDNS, the display and
 the status LED all remain functional with DFS enabled.
+
+**2026-11-29 follow-up:** the missing current measurement was taken on the same
+unit with the JT-UM120: 30 minutes of `v0.2.0` at the USB input averaged
+**20.99 mA / 108.9 mW** with USB CDC attached, display enabled at 60 s, TX power
+8 dBm and `MAX_MODEM`. This does not rewrite the 2026-11-17 observation; it
+supplies the meter reading that observation lacked. See
+[`docs/POWER_BASELINE.md`](POWER_BASELINE.md).
 
 ### 4.2 Automatic light sleep (reverted: idle-task assertion)
 
