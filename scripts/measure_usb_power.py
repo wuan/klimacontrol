@@ -13,10 +13,12 @@ energy. This logger averages the decoded samples over the measured wall-clock
 window and derives charge and energy from those means, which is the method
 recorded in docs/POWER_BASELINE.md.
 
-Keep one process running for a whole measurement window. The meter's USB FIFO
-can freeze if a consumer stops reading while it is streaming; the logger drains
-at exit, but a detached device must be replugged (a plain reopen is not
-enough).
+Keep one process running for a whole measurement window. Run it on the
+measurement host, outside an agent turn: a turn has a shorter limit, and a
+container's fixed `/dev/jtum120` node goes stale if the meter is replugged. The
+meter's USB FIFO can freeze if a consumer stops reading while it is streaming;
+the logger drains at exit, but a detached device must be replugged (a plain
+reopen is not enough).
 
 Usage:
     python3 scripts/measure_usb_power.py --seconds 1800 \
@@ -210,17 +212,25 @@ def main() -> int:
                         1000.0 * stats["sum_p"] / count if count else 0.0,
                     ), flush=True)
                     last_progress = now
+    except OSError as error:
+        # A detached meter must not prevent the summary from being written.
+        stats.setdefault("error", f"meter read failed: {error}")
     finally:
         # The measurement window ends before the drain: draining exists only
         # to leave the meter's FIFO empty, and its samples are not part of the
         # run.
         window_seconds = time.monotonic() - start
-        drain_until = time.monotonic() + 0.5
-        while time.monotonic() < drain_until:
-            readable, _, _ = select.select([fd], [], [], 0.1)
-            if readable:
-                os.read(fd, REPORT_SIZE)
-        os.close(fd)
+        try:
+            drain_until = time.monotonic() + 0.5
+            while time.monotonic() < drain_until:
+                readable, _, _ = select.select([fd], [], [], 0.1)
+                if readable:
+                    os.read(fd, REPORT_SIZE)
+        except OSError as error:
+            # A detached meter must not prevent the summary from being written.
+            stats.setdefault("error", f"meter read failed during drain: {error}")
+        finally:
+            os.close(fd)
 
     wall_seconds = time.monotonic() - start
     count = stats["samples"]
