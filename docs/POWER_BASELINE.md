@@ -21,15 +21,15 @@ without re-deriving them. Tasks 1.3–5.2 in
 | Build | `pio run -e adafruit_qtpy_esp32s2_idf` (ESP-IDF, platform `espressif32@7.1.3`) |
 | Firmware image | 1,523,882 B flash used (80.2 % of 1,900,544 B app partition); `firmware.bin` 1,524,240 B |
 | Unit | Adafruit QT Py ESP32-S2, MAC `48:27:e2:46:c4:e4`, device ID `46C4E4`, hostname `klima-46c4e4` |
-| Meter | Joy-IT JT-UM120, USB `2e3c:5558`, serial `077B70348830` (FNIRSI FNB58-compatible) |
+| Meter | Joy-IT JT-UM120, USB `2e3c:5558`, serial `077B70348830` (FNIRSI FNB58-compatible); separate Micro-USB PC interface |
 | Meter firmware | not read; the session did not open the settings menu |
 | Meter resolution | V/A/W `0.00001`; capacity `0.00001 Ah`; energy `0.00001 Wh`; temperature `1 °C` |
-| Meter accuracy | V ±(0.2 ‰ + 2 digits); A/W ±(0.5 ‰ + 2 digits); capacity ±(1.0 % + 2 digits); energy ±(1.2 % + 3 digits) |
+| Meter accuracy | V ±(0.2 ‰ + 2 digits); A/W ±(0.5 ‰ + 2 digits); capacity/energy accuracy not stated by the vendor (resolution only) |
 | Supply | host USB port, meter inline; 5.189 V measured at the meter |
 | Cable | not separately identified; same cable throughout the session |
 | Ambient | no separate thermometer; meter onboard temperature 28.8–30.3 °C during the probe |
 | WiFi AP / channel / RSSI | not captured; API access was lost before the first run |
-| Console | USB CDC was enumerated on the capture host during the probe (the baseline was intended to include a charger-only run; the actual arrangement is recorded per run above) |
+| Console | The board's USB CDC was enumerated on the capture host during the probe. B0 requires it not enumerated (charge-only cable or data-blocking adapter if the meter carries USB data); the actual arrangement is recorded per run. |
 
 The meter is a USB-input instrument. Its readings include the board's regulator
 losses and do not represent the 3.3 V rail.

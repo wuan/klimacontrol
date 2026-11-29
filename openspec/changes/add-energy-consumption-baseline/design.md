@@ -20,14 +20,15 @@ gap. Those historical statements are accurate for their dates and must not be
 rewritten.
 
 The meter now available for the measurement session is a **Joy-IT JT-UM120**
-(FNIRSI FNB58-compatible, USB ID `2e3c:5558`, serial `077B70348830`). It is a
-USB pass-through meter that streams voltage/current samples; it does not
-transmit integrated charge or energy, so the host logger integrates them. The
-2026-11-28 probe confirmed CRC-valid sample decoding, and a 2026-11-29 probe
-validated the logger over 304 samples, but the data-path arrangement for the
-console control run still has to be verified. Its model, serial, resolution and
-stated accuracy are recorded in the report's provenance table rather than
-assumed.
+(FNIRSI FNB58-compatible, USB ID `2e3c:5558`, serial `077B70348830`). It has
+USB-A/USB-C power inputs and outputs plus a separate Micro-USB PC interface that
+streams voltage/current samples; it does not transmit integrated charge or
+energy, so the host logger integrates them. The manual does not document USB
+data pass-through, so the console control run's data path still has to be
+verified. The 2026-11-28 probe confirmed CRC-valid sample decoding, and
+2026-11-29 probes validated the logger over 304 and 508 samples. Its model,
+serial, resolution and stated accuracy are recorded in the report's provenance
+table rather than assumed.
 
 ## Goals / Non-Goals
 
@@ -77,14 +78,19 @@ measure a build the project does not ship.
 
 ### D2: Measure at the USB input, with and without the console
 
-The JT-UM120 sits between a 5 V USB supply and the board. The primary baseline
-is measured with **no USB data host**: a charger through the meter, so the USB
-CDC peripheral is not enumerated and the reading represents a deployed device.
-A separate control run uses a host-attached USB cable through the meter to
-quantify the console's contribution. The JT-UM120 is a pass-through meter, but
-its data-path behaviour with the host must be verified during the session; if
-the meter does not pass USB data, place the meter upstream of a powered hub and
-record that arrangement so the console run is reproducible.
+The JT-UM120 has a separate Micro-USB PC interface, so it can stream samples to
+the logging host while its USB-A/USB-C path carries power to the board. The
+primary baseline is measured with the board's **USB CDC not enumerated**:
+connect a 5 V supply to the meter input, the board to the meter output, and the
+meter's PC interface to the logging host. If the meter carries USB data, use a
+charge-only cable or data-blocking adapter at its output; the arrangement is
+recorded for every run.
+
+A separate control run uses a data-carrying path with the board's USB CDC
+enumerated to quantify the console's contribution. Whether the JT-UM120 carries
+USB data must be verified during the session. If it does not, C1 cannot be
+measured with the meter inline; record that limitation rather than moving the
+meter outside the measured path and presenting the result as a console delta.
 
 Alternatives considered:
 
@@ -146,7 +152,7 @@ Baseline configuration, recorded from the device rather than assumed:
 | LED dark mode | as stored on the unit (record it). The Phase 4 unit held `60` s |
 | MQTT | enabled, interval as stored (record it; the default is 15 s), publishing |
 | Sensors | whatever is attached (record the set; do not change it during the ladder) |
-| Console | not attached for the primary run |
+| Console | USB CDC not enumerated for the primary run (charge-only cable or data-blocking adapter if the meter carries USB data) |
 
 The unit is a **current deployment**, not a factory-default unit: its stored
 values must be read from the device and recorded, never substituted with the
@@ -233,8 +239,9 @@ runs and provenance needs its own stable document.
 - **Meter resolution is too coarse for small load deltas** → use integrated
   charge/energy over 30 minutes, and report sub-resolution deltas as not
   distinguishable; do not claim a saving.
-- **USB CDC changes the reading** → primary run has no data host; a separate
-  console-attached control run quantifies it.
+- **USB CDC changes the reading** → primary run leaves the board's CDC
+  unenumerated; a separate console-attached control run quantifies it, or is
+  recorded as not measurable if the meter cannot carry USB data.
 - **WiFi environment drift** → record RSSI/channel/IP and keep the unit and AP
   in the same place; repeat the baseline and treat a difference larger than the
   repeat-run variation as a warning about comparability.
@@ -277,12 +284,15 @@ values at the end and recorded.
   mode settings. An external resistive load on the 3.3 V rail is out of scope.
 - **What is the meter's resolution and accuracy?** Resolved and recorded:
   V/A/W resolution `0.00001`, capacity `0.00001 Ah`, energy `0.00001 Wh`;
-  V ±(0.2 ‰ + 2 digits), A/W ±(0.5 ‰ + 2 digits), capacity ±(1.0 % + 2
-  digits), energy ±(1.2 % + 3 digits). These are specifications, not a
-  calibration certificate; repeat-run variation in D4 is the operative bound.
-- **Does the JT-UM120 pass USB data to a downstream host?** Not yet verified.
-  The console control run C1 needs a data path through or around the meter; the
-  arrangement is recorded so the run is reproducible.
+  V ±(0.2 ‰ + 2 digits), A/W ±(0.5 ‰ + 2 digits). The vendor does not state a
+  capacity or energy accuracy figure, so only their resolution is claimed.
+  These are specifications, not a calibration certificate; repeat-run variation
+  in D4 is the operative bound.
+- **Does the JT-UM120 pass USB data to a downstream host?** Not yet verified;
+  the manual documents only power inputs/outputs and a separate Micro-USB PC
+  interface. The console control run C1 needs a data path through the meter. If
+  the meter cannot carry USB data, C1 is recorded as not measurable with this
+  instrument instead of moving the meter outside the measured path.
 - **What is the unit's actual stored configuration?** The Phase 4 unit held
   `wifi_power=8`, `wifi_sleep_mode=2` and `led_dark_after_s=60`, but the
   baseline must read the current values from the device. If any W run matches
