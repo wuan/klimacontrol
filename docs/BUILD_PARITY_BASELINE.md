@@ -229,9 +229,10 @@ recorded against the build under test.
 **2026-11-29 follow-up:** a measured USB-input reference now exists for the IDF
 build on the Phase 4 unit (`v0.2.0`, 30 minutes, USB CDC attached), pending the
 wiring check that the meter carries the board's total input current:
-**20.99 mA / 108.9 mW** average. The statements above remain true for their
-2026-11-17 date; the charger-only `B0` run and the API load ladder are still
-open. See [`docs/POWER_BASELINE.md`](POWER_BASELINE.md).
+**20.99 mA / 108.9 mW** average. The API load ladder was measured in the same
+session (`L1`–`L4`, `W2`, `W3`); the charger-only `B0` run and the wiring check
+are still open. The statements above remain true for their 2026-11-17 date. See
+[`docs/POWER_BASELINE.md`](POWER_BASELINE.md).
 
 Display refresh cadence is known and attributable: the display is disabled on
 this unit (`/api/display`: `enabled=false`, `interval=60`), so it performs no
@@ -503,7 +504,12 @@ by an IDF update or a reviewed tickless-idle workaround).
 ### 4.3 WiFi power-save observation (not run)
 
 The test unit already stores `MAX_MODEM`; no declared observation window has
-elapsed, so there is no keep/revert decision and no stability claim. The
+elapsed, so there is no keep/revert decision and no stability claim. A single
+30-minute `MIN_MODEM` window (`W3`) measured 25.94 mA against the `C1` reference
+of 20.99 mA, but that is a power sample, not the multi-day stability
+observation. The follow-up 10-minute matrix will sweep all three sleep modes
+(`NONE`, `MIN_MODEM`, `MAX_MODEM`) and every TX-power value; see
+[`docs/POWER_BASELINE.md`](POWER_BASELINE.md) §Energy-option matrix. The
 `assess-display-brownout-risk` observation is also still deferred.
 
 ### 4.4 Brownout threshold (unchanged)

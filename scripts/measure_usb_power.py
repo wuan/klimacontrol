@@ -21,8 +21,8 @@ the logger drains at exit, but a detached device must be replugged (a plain
 reopen is not enough).
 
 Usage:
-    python3 scripts/measure_usb_power.py --seconds 1800 \
-        --output run-b0.csv --summary run-b0.json --label B0
+    python3 scripts/measure_usb_power.py --seconds 600 \
+        --output run-p52.csv --summary run-p52.json --label P52
 
 No third-party Python packages are required. The hidraw node must be readable
 and writable by the invoking user (usually group `dialout`).

@@ -1,12 +1,14 @@
 # Power measurement runbook
 
-This is the host-side procedure for the USB-input baseline and load ladder. It
-runs **outside any OpenCode agent turn**: a turn may prepare documentation or
-tooling, but it must not build, flash, or own the 30-minute measurement window.
+This is the host-side procedure for the USB-input baseline and energy-option
+matrix. It runs **outside any OpenCode agent turn**: a turn may prepare
+documentation or tooling, but it must not build, flash, or own a measurement
+window. The matrix uses **10-minute windows**; the earlier 2026-11-29 runs used
+30-minute windows and remain in the historical report.
 
 Keeping the logger outside a turn avoids three failure modes seen on PR #49:
 
-- the orchestrator's 30-minute turn limit cutting a 30-minute window short;
+- the orchestrator's turn limit cutting a window short;
 - a timed-out turn being replaced while its worktree is still in use;
 - Docker's fixed `/dev/jtum120` / `/dev/qtpy2` nodes going stale when USB
   re-enumerates after a flash or a meter replug.
@@ -41,9 +43,10 @@ Keeping the logger outside a turn avoids three failure modes seen on PR #49:
 3. **The Web API is reachable from the measurement host.** Check it directly
    with the device IP, not mDNS:
    `curl -sS http://<device-ip>/api/status`. The measurement host must reach
-   port 80; an outbound-only MQTT path is not enough for the load ladder.
+   port 80; an outbound-only MQTT path is not enough for the energy-option
+   matrix.
 4. **The unit is stable.** Confirm association, MQTT, display refresh and no
-   reset/brownout for at least five minutes before the first window.
+   reset/brownout through the 60-second warm-up before the first matrix window.
 5. **The wiring is recorded and verified.** The meter must see the board's
    total USB-input current. If the board is also powered from the data host's
    VBUS, the meter reading is only part of the load. Record the exact cable
@@ -66,12 +69,12 @@ After warm-up, start the logger in a process that outlives the shell and is not
 inside an agent turn:
 
 ```sh
-tmux new-session -d -s power-c1 \
-  "python3 scripts/measure_usb_power.py --seconds 1800 \
-     --output run-c1.csv --summary run-c1.json --label C1"
+tmux new-session -d -s power-p52 \
+  "python3 scripts/measure_usb_power.py --seconds 600 \
+     --output run-p52.csv --summary run-p52.json --label P52"
 ```
 
-`systemd-run --user --unit=power-c1 ...` is equivalent. Keep one process open
+`systemd-run --user --unit=power-p52 ...` is equivalent. Keep one process open
 for the whole window. Do not start it from inside a turn that may be terminated
 at 30 minutes.
 
@@ -83,28 +86,33 @@ docker run --rm --user "$(id -u):$(id -g)" \
   --group-add "$(getent group dialout | cut -d: -f3)" \
   --device /dev/jtum120:/dev/jtum120 \
   -v "$PWD:/work" -w /work python:3.12-slim \
-  python3 scripts/measure_usb_power.py --seconds 1800 \
-    --output run-c1.csv --summary run-c1.json --label C1
+  python3 scripts/measure_usb_power.py --seconds 600 \
+    --output run-p52.csv --summary run-p52.json --label P52
 ```
 
 This is still outside an agent turn, but the container's device node is fixed
 when it starts. If the meter is replugged, restart the container so it resolves
 the new `hidraw` minor.
 
-For the load ladder, `scripts/run_power_campaign.py` wraps the API change,
-verification, restart/warm-up, measurement, and baseline restore:
+For the energy-option matrix, `scripts/run_power_campaign.py` wraps the API
+change, verification, restart/warm-up, measurement, and baseline restore:
 
 ```sh
 python3 scripts/run_power_campaign.py \
   --device http://192.168.110.243 \
-  --runs L1 L2 L3 L4 W2 W3
+  --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force
 ```
 
-It defaults to 30-minute windows and a 5-minute warm-up, writes baseline
+It defaults to **10-minute windows** and a **60-second warm-up**, writes baseline
 snapshots and `campaign-summary.json`, and skips a run whose setting already
-matches the baseline. Use `--dry-run` to inspect the plan without changing the
-device. `B0`/`C1` are accepted labels with no API patch; `B0` is refused if
-`lsusb` still shows the QT Py CDC, but the power-only wiring remains manual.
+matches the baseline. For the matrix baseline (display off), `--force` measures
+the baseline-value series (`P8`, `S2`, `DOFF`) without posting or restarting, so
+every exposed WiFi TX-power value, sleep mode and display state has its own
+artifact; `DON` is the display-on comparison. Use `--dry-run` to inspect
+the plan without changing the device. The earlier `L1`–`L4`/`W2`/`W3` labels
+remain accepted for reproducing the 2026-11-29 ladder. `B0`/`C1` are accepted
+labels with no API patch; `B0` is refused if `lsusb` still shows the QT Py CDC,
+but the power-only wiring remains manual.
 
 Run `B0` with the board's USB CDC not enumerated: disconnect the data host or
 use a charge-only cable/data-blocking adapter on the data path, while power
@@ -112,20 +120,40 @@ still comes through the meter. Run `C1` with the console data path attached. The
 two arrangements must be recorded separately; `C1` includes the console and is
 not the baseline.
 
-## Load ladder
+## Energy-option matrix
 
-Apply one change at a time through the HTTP API and verify the stored value
-before measuring. State-changing requests carry the CSRF header:
+The follow-up campaign sweeps every exposed WiFi energy setting and the display
+state. Apply one change at a time through the HTTP API and verify the stored
+value before measuring. Run a **10-minute window** after the 60-second warm-up,
+then restore the baseline configuration and verify every endpoint.
+
+| Series | Values | Run labels |
+|---|---|---|
+| WiFi TX power | `8`, `34`, `52`, `68`, `80` raw `wifi_power_t` (2, 8.5, 13, 17, 20 dBm) | `P8`, `P34`, `P52`, `P68`, `P80` |
+| WiFi sleep mode | `0` (`NONE`), `1` (`MIN_MODEM`), `2` (`MAX_MODEM`) | `S0`, `S1`, `S2` |
+| Display | off (baseline), on | `DOFF`, `DON` |
+
+Set the display off before starting the matrix. The matrix baseline is TX power
+`8` (`P8`), sleep mode `MAX_MODEM` (`S2`) and display **off** (`DOFF`). With
+`--force`, `P8`, `S2` and `DOFF` are measured as explicit baseline series
+without an API POST or restart; they double as repeatability checks across the
+campaign. `DON` is the display-on comparison; every other label changes exactly
+one setting and restores it afterwards.
+
+State-changing requests carry the CSRF header:
 
 ```sh
+curl -sS -X POST "$DEVICE/api/settings/energy" \
+  -H 'X-Requested-With: KlimaControl' -H 'Content-Type: application/json' \
+  -d '{"wifi_power":52}'
+
 curl -sS -X POST "$DEVICE/api/display" \
   -H 'X-Requested-With: KlimaControl' -H 'Content-Type: application/json' \
-  -d '{"interval":10}'
+  -d '{"enabled":false}'
 ```
 
-Warm up again after any setting that restarts the unit (`wifi_power` and
-`wifi_sleep_mode` restart; LED dark mode applies live), measure exactly 30
-minutes, then restore the baseline configuration and verify every endpoint.
+`wifi_power` and `wifi_sleep_mode` restart the unit, so warm up again after
+those runs. The display setting applies live.
 
 ## Recovery
 

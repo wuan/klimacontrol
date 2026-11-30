@@ -1,19 +1,23 @@
 # Power Baseline — USB-input measurement
 
-**Status: partial.** On 2026-11-29 the preflashed `v0.2.0` IDF build was
-measured over two 30-minute windows at the USB input (`C1` and `C1-repeat`).
+**Status: measured for `v0.2.0`; baseline caveats open.** On 2026-11-29 the
+preflashed `v0.2.0` IDF build was measured over two 30-minute console-attached
+windows (`C1`, `C1-repeat`) and six 30-minute API load-ladder windows (`L1`–`L4`,
+`W2`, `W3`) at the USB input.
 
-Both runs are **console-attached**; the charger-only baseline (`B0`) and the
-API load ladder are still open because the test unit's web server was
-unreachable from the measurement host. The wiring also still needs verification
-before `C1` can be called the USB-input baseline. This report is a measured
-reference for the configuration and wiring below, not a substitute for the
-missing runs.
+The API load ladder is now measured. A follow-up **10-minute matrix** covering
+every WiFi TX-power value, every WiFi sleep mode and display on/off is planned
+but not yet run. The charger-only baseline (`B0`), its repeat, and the
+power/data wiring verification are still open. `C1` is a console-attached
+reference, not a charger-only baseline, so the ladder deltas below are
+comparisons against `C1`, not `B0` deltas. This report is a measured reference
+for the configuration and wiring below, not a substitute for the missing `B0`
+runs.
 
 The campaign is now a **host-side measurement**, not part of an agent turn. The
 unit is preflashed with the target release; a turn may update documentation or
-tooling, but the 30-minute logger process runs on the measurement host, outside
-the orchestrator's turn limit. See
+tooling, but the logger process runs on the measurement host, outside the
+orchestrator's turn limit. See
 [`POWER_MEASUREMENT_RUNBOOK.md`](POWER_MEASUREMENT_RUNBOOK.md).
 
 The measured result is **provisional until the wiring check confirms that the
@@ -24,7 +28,7 @@ reference, not a charger-only baseline.
 
 | Item | Value |
 |---|---|
-| Date | 2026-11-29 (preflashed unit and `C1`); 2026-11-28 meter setup |
+| Date | 2026-11-29 (preflashed unit, `C1`/`C1-repeat` and the API load ladder); 2026-11-28 meter setup |
 | Firmware tag / commit | `v0.2.0` / `4584116129a9ea9ff7504ccc3d96642b697dee78` |
 | Build | Preflashed from tag; `pio run -e adafruit_qtpy_esp32s2_idf` (ESP-IDF, platform `espressif32@7.1.3`). Building/flashing is a prerequisite, not a measurement step |
 | Firmware image | 1,523,674 B flash used (80.2 % of 1,900,544 B app partition); `firmware.bin` 1,524,032 B |
@@ -37,15 +41,15 @@ reference, not a charger-only baseline.
 | Meter accuracy | V ±(0.2 ‰ + 2 digits); A/W ±(0.5 ‰ + 2 digits); capacity/energy accuracy not stated by the vendor (resolution only) |
 | Supply | host USB port, meter inline; 5.188 V measured at the meter |
 | Cable | not separately identified; exact power/data arrangement still to be recorded (see Wiring verification) |
-| Ambient | no separate thermometer; meter onboard temperature 24.6 °C at the start, 27.4 °C average during `C1` and 28.5 °C during `C1-repeat` |
-| WiFi AP / channel / RSSI | `Thoth`, channel 1; RSSI −38 → −45 dBm during `C1`, −47 → −44 dBm during `C1-repeat` |
+| Ambient | no separate thermometer; meter onboard temperature 24.6 °C at the start, 27.4 °C average during `C1`, 28.5 °C during `C1-repeat`, and 28.9–29.5 °C during the load ladder |
+| WiFi AP / channel / RSSI | `Thoth`, channel 1; RSSI −38 → −45 dBm during `C1`, −47 → −44 dBm during `C1-repeat`. The ladder artifacts do not record RSSI per run; the baseline snapshot reported −45 dBm |
 | Network | IP `192.168.110.243`, mDNS `klima-46c4e4.local` (use the IP; mDNS is not guaranteed on the measurement host), MQTT `mqtt.home.wuerl.net:1883`, prefix `sensors_test/Test` |
-| Console | USB CDC enumerated on the capture host during `C1` and `C1-repeat`; the exact data/power path is not recorded, and charger-only wiring was not available for `B0` |
+| Console | USB CDC enumerated on the capture host during `C1` and `C1-repeat`; the exact data/power path is not recorded, charger-only wiring was not available for `B0`, and the ladder artifacts do not record the console state per run |
 | Display | enabled, interval 60 s, rotation 0, second field humidity, third field sea-level pressure |
 | WiFi settings | TX power 8 dBm, sleep mode `MAX_MODEM` (`2`) |
 | Sensors | SHT4x (`0x44`) and BMP3xx; sensor set unchanged during the session |
 | Control | target 18.0 °C, control disabled |
-| LED dark threshold | not read; the web API was unreachable (see Session log) |
+| LED dark threshold | `led_dark_after_s=60` (baseline snapshot; restored after every ladder run) |
 
 The meter is a USB-input instrument. Its readings include the board's regulator
 losses and do not represent the 3.3 V rail.
@@ -71,9 +75,13 @@ reading is only a partial load and `C1` must be marked invalid as a baseline.
 ## Method
 
 For each run: start from the **preflashed** target firmware, associate, confirm
-MQTT and display operation, discard at least five minutes of warm-up, then
-measure exactly 30 minutes. The logger runs on the measurement host, outside
-any agent turn; the unit is not built or flashed during the measurement.
+MQTT and display operation, discard the warm-up period, then measure the window.
+The 2026-11-29 windows used at least five minutes of warm-up and were 30 minutes
+long; the follow-up energy-option matrix uses a **60-second warm-up** and a
+**10-minute** (600 s) window, which covers about ten display refreshes at 60 s
+and forty MQTT publishes at 15 s. The logger runs on the
+measurement host, outside any agent turn; the unit is not built or flashed
+during the measurement.
 
 The meter streams four samples per 64-byte HID report at a nominal 100 samples/s
 (one report every 40 ms), but only emits a finite burst unless the host polls it
@@ -93,17 +101,18 @@ The summary records window length, observed sample rate, coverage, bad-CRC count
 and poll failures. A run with no reports for more than 5 s, bad CRC counts, or
 coverage materially below nominal is discarded and repeated.
 
-One variable changes per run in a complete campaign. Application load is created
-only through the HTTP API (display interval, LED dark-mode threshold, MQTT
-interval, display off), plus the WiFi TX-power and sleep-mode comparisons. This
-session measured only the console-attached reference; the API ladder was not
-reachable.
+One variable changes per run. The 2026-11-29 ladder varied display interval,
+LED dark mode, MQTT interval, display off and WiFi settings. The follow-up
+matrix varies every WiFi TX-power value, every sleep mode and display on/off.
+All settings are changed only through the HTTP API. This session measured the
+console-attached reference and the API ladder; `B0` still needs the separate
+charger-only wiring.
 
 The measurement host needs:
 
 - read/write access to `/dev/jtum120` under one consistent udev group;
 - HTTP access to the device on port 80 (an outbound-only MQTT path is not
-  enough for the load ladder);
+  enough for the energy-option matrix);
 - Python 3 and the repository's `scripts/measure_usb_power.py`;
 - enough time to leave the logger running for the whole window without an agent
   turn timeout. Use `tmux`, `systemd-run`, or a dedicated host process.
@@ -131,12 +140,12 @@ recorded separately.
    continuously: 45,002 reports / 180,008 samples, 100.0 % coverage, zero bad
    CRC and zero poll failures. The run completed without a reset; a serial
    diagnostic at uptime 2052 s was captured mid-run and showed the same boot.
-5. The web API at `192.168.110.243:80` refused connections from the measurement
-   host (the unit is on an isolated VLAN; MQTT is reachable outbound). The
-   load-ladder runs in section 3 could therefore not be configured or verified,
-   and `B0` (no USB data host) was not available with the supplied wiring. The
-   change remains open. The network will be relocated so the measurement host
-   can reach the device; the wiring check remains open.
+5. The measurement host reached the device API and ran the API load ladder on
+   2026-11-29 from 11:35 to 15:00 UTC. `scripts/run_power_campaign.py` applied
+   one setting at a time, verified it, waited through the restart/warm-up where
+   needed, measured six 30-minute windows (`L1`–`L4`, `W2`, `W3`) and restored
+   the stored baseline. All six runs had 100.0 % coverage, zero bad CRC and zero
+   poll failures. `B0` (no USB data host) and the wiring check remain open.
 6. The 30-minute logger windows are **host-side processes**. The earlier agent
    turn's 30-minute limit applied to preparation, not to the measurement. From
    this revision, a measurement must not be started inside a turn: the turn
@@ -165,28 +174,84 @@ does **not** establish a charger-only (`B0`) figure or the console's share, and
 it does not replace the planning estimates in `POWER_OPTIMIZATION.md` for
 states that were not measured.
 
-## Load ladder (not run)
+## Power usage by release
 
-The following planned runs were not executed because the web server was
-unreachable from the measurement host. No delta is claimed for any of them.
+One entry per measured firmware release. Append new entries rather than
+rewriting earlier ones, so consumption can be compared as the firmware evolves.
+The 2026-11-29 figures are 30-minute USB-input averages on the same JT-UM120 and
+unit. The follow-up energy-option matrix uses 10-minute windows and will be
+appended to this entry once measured. `v0.2.0` is the first measured release;
+earlier tags have no meter measurement.
 
-| Run | Change from baseline | Status |
+### `v0.2.0` — measured 2026-11-29
+
+| Field | Value |
+|---|---|
+| Firmware | `v0.2.0` / commit `4584116129a9ea9ff7504ccc3d96642b697dee78`, ESP-IDF (`adafruit_qtpy_esp32s2_idf`) |
+| Baseline configuration | display on at 60 s; `wifi_power=8` (8 dBm); `wifi_sleep_mode=2` (`MAX_MODEM`); `led_dark_after_s=60`; MQTT on at 15 s; SHT4x + BMP3xx; control disabled |
+| Console-attached reference | `C1` **20.994 mA / 108.933 mW**; `C1-repeat` **20.842 mA / 108.153 mW** (−0.72 %) |
+| Measured range | **17.409 mA / 90.332 mW** (display off, `L4`) to **25.940 mA / 134.586 mW** (`MIN_MODEM`, `W3`) |
+| Largest observed changes vs `C1` | display off −3.585 mA (−17.1 %); MQTT every 5 s +1.987 mA (+9.5 %); `MIN_MODEM` +4.946 mA (+23.6 %) |
+| Run-to-run variation | `C1` vs `C1-repeat` ≈ 0.7 % (≈0.15 mA / 0.8 mW); smaller deltas are not distinguishable with one repeat |
+| Caveats | `B0` and wiring verification open; ladder console state not recorded; single unit/build; deltas vs `C1` are not `B0` deltas |
+
+## Load ladder (measured 2026-11-29)
+
+The campaign started from the stored baseline above and changed one setting per
+run through the HTTP API. All rows are 30-minute windows on the same unit and
+meter; `W1` (`wifi_power=8`) and `W4` (`wifi_sleep_mode=2`) were skipped because
+they match the baseline.
+
+| Run | Window (UTC) | Change from baseline | Avg V | Avg mA | Avg mW | Charge mAh | Energy Wh | Δ mA / mW vs `C1` |
+|---|---|---|---|---|---|---|---|---|
+| `L1` | 11:35:10 → 12:05:10 | display interval 10 s | 5.18835 | 20.581 | 106.778 | 10.29 | 0.05339 | −0.413 / −2.155 (−1.97 %) |
+| `L2` | 12:10:10 → 12:40:11 | `led_dark_after_s=0` | 5.18867 | 20.815 | 108.000 | 10.41 | 0.05400 | −0.179 / −0.933 (−0.85 %) |
+| `L3` | 12:45:11 → 13:15:12 | MQTT interval 5 s | 5.18858 | 22.981 | 119.235 | 11.49 | 0.05962 | +1.987 / +10.302 (+9.46 %) |
+| `L4` | 13:20:14 → 13:50:14 | display disabled | 5.18897 | 17.409 | 90.332 | 8.70 | 0.04517 | −3.585 / −18.601 (−17.08 %) |
+| `W2` | 13:55:27 → 14:25:28 | `wifi_power=80` | 5.18875 | 20.318 | 105.425 | 10.16 | 0.05271 | −0.676 / −3.508 (−3.22 %) |
+| `W3` | 14:30:47 → 15:00:48 | `wifi_sleep_mode=1` (`MIN_MODEM`) | 5.18846 | 25.940 | 134.586 | 12.97 | 0.06729 | +4.946 / +25.652 (+23.56 %) |
+
+All six runs reported 100.0 % sample coverage, zero bad CRC and zero poll
+failures. They were not repeated, so each row is a single-run estimate.
+
+The changes that exceed the ≈0.7 % repeat variation and move in the expected
+direction are `L3` (faster MQTT publishing), `L4` (display off) and `W3`
+(`MIN_MODEM` instead of the baseline `MAX_MODEM`). `L3` and `W3` cost more than
+the baseline; `L4` costs less. `L2` is essentially at the `C1-repeat` value
+(20.815 vs 20.842 mA), so the always-on LED's share is not distinguishable here.
+
+`L1` and `W2` measured lower than `C1` even though each adds refresh cadence or
+transmit power. They are single runs taken hours after `C1`, with no per-run
+RSSI record, so they are reported as measured values and **not** as savings; a
+repeat is needed before attributing a direction to either change.
+
+`B0` and `B0-repeat` remain unmeasured. No charger-only baseline, console share,
+or total power reduction is claimed from this ladder.
+
+## Energy-option matrix (planned, 10-minute windows)
+
+The follow-up campaign sweeps every exposed WiFi energy setting and the display
+state. It has not been run yet; no values are claimed here.
+
+| Series | Values | Run labels |
 |---|---|---|
-| B0 | board USB CDC not enumerated | not run — charge-only/data-blocking wiring and wiring verification pending |
-| B0-repeat | none | not run — no `B0` window yet |
-| C1 | USB CDC host attached | measured, but wiring-verification pending (this report) |
-| L1 | display interval 10 s | not run — API unreachable |
-| L2 | `led_dark_after_s=0` | not run — API unreachable |
-| L3 | MQTT interval 5 s | not run — API unreachable |
-| L4 | display disabled | not run — API unreachable |
-| W1 | `wifi_power=8` | already the baseline setting; would be skipped |
-| W2 | `wifi_power=80` | not run — API unreachable |
-| W3 | `wifi_sleep_mode=1` | not run — API unreachable |
-| W4 | `wifi_sleep_mode=2` | already the baseline setting; would be skipped |
+| WiFi TX power | `8`, `34`, `52`, `68`, `80` raw `wifi_power_t` (2, 8.5, 13, 17, 20 dBm) | `P8`, `P34`, `P52`, `P68`, `P80` |
+| WiFi sleep mode | `0` (`NONE`), `1` (`MIN_MODEM`), `2` (`MAX_MODEM`) | `S0`, `S1`, `S2` |
+| Display | off (baseline), on | `DOFF`, `DON` |
 
-The load ladder is blocked on the measurement host reaching the device's port
-80, not on the logger. The network relocation that makes the API reachable is a
-prerequisite for these runs.
+The matrix baseline is TX power `8` (`P8`), sleep mode `MAX_MODEM` (`S2`) and
+display **off** (`DOFF`); set the display off before the campaign so the wrapper
+snapshots that state. Each run uses a 600 s window after a 60-second warm-up.
+With `--force`, `P8`, `S2` and `DOFF` are measured as explicit baseline series
+without an API POST or restart, so every setting has its own artifact and the
+repeated baseline values also show drift across the campaign. `DON` is the
+display-on comparison; every other label changes one setting and restores it
+afterwards.
+
+A 10-minute window is shorter than the 30-minute reference runs. It is intended
+to rank the options, not to resolve deltas below the meter's repeat variation;
+the baseline series and any suspicious result should be repeated before a
+direction is claimed.
 
 ## Reproduction
 
@@ -219,18 +284,23 @@ done
 State-changing requests carry the CSRF header:
 
 ```sh
+curl -sS -X POST "$DEVICE/api/settings/energy" \
+  -H 'X-Requested-With: KlimaControl' -H 'Content-Type: application/json' \
+  -d '{"wifi_power":52}'
+
 curl -sS -X POST "$DEVICE/api/display" \
   -H 'X-Requested-With: KlimaControl' -H 'Content-Type: application/json' \
-  -d '{"interval":10}'
+  -d '{"enabled":false}'
 ```
 
-After at least five minutes of warm-up, run one window **on the measurement
-host, outside any agent turn**:
+After the 60-second warm-up, run one window **on the measurement host, outside
+any agent turn**. The historical `C1` reference used 1800 s; the follow-up
+matrix uses 600 s:
 
 ```sh
-tmux new-session -d -s power-c1 \
-  "python3 scripts/measure_usb_power.py --seconds 1800 \
-     --output run-c1.csv --summary run-c1.json --label C1"
+tmux new-session -d -s power-matrix \
+  "python3 scripts/measure_usb_power.py --seconds 600 \
+     --output run-p52.csv --summary run-p52.json --label P52"
 ```
 
 The logger polls the meter once per second; keep the process running for the
@@ -239,20 +309,20 @@ frozen FIFO). Because a replug changes the `hidraw` node, do not run the logger
 inside a container whose `/dev/jtum120` was fixed at creation. See
 [`POWER_MEASUREMENT_RUNBOOK.md`](POWER_MEASUREMENT_RUNBOOK.md).
 
-For the parameter ladder, `scripts/run_power_campaign.py` applies the API
+For the energy-option matrix, `scripts/run_power_campaign.py` applies the API
 setting, verifies it, waits for the restart/warm-up, runs the logger, and
 restores the baseline:
 
 ```sh
 python3 scripts/run_power_campaign.py --device "$DEVICE" \
-  --runs L1 L2 L3 L4 W2 W3
+  --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force
 ```
 
 To obtain `B0`, disconnect the board's USB data host or use a charge-only cable
 or data-blocking adapter on the data path, so the board's USB CDC is not
 enumerated while power still comes through the meter. Record that arrangement
-explicitly. To run the load ladder, the device and the measurement host must be
-able to reach each other on port 80.
+explicitly. The matrix requires the device and the measurement host to reach
+each other on port 80.
 
 ## Limitations
 
@@ -260,12 +330,15 @@ able to reach each other on port 80.
 - USB-input boundary, including regulator losses; not the 3.3 V rail.
 - The exact power/data wiring is not recorded; `C1` is provisional until the
   wiring check shows the meter sees the board's total input current.
-- Only the console-attached run was measured. The USB CDC contribution is
-  folded into the result; no `B0` delta is available.
-- No API load ladder: display cadence, LED, MQTT cadence, display-off and WiFi
-  TX-power/sleep-mode deltas were not measured.
-- No raw CSV/JSON for the two windows is committed; the report records the
-  summary, and the runbook is needed to reproduce it.
+- `C1` and `C1-repeat` are console-attached; the ladder's console state is not
+  recorded. No `B0` delta or console share is available.
+- The load ladder has one 30-minute run per setting. Display cadence, LED, MQTT
+  cadence, display-off and WiFi TX-power/sleep-mode values are measured, but
+  there is no repeat per setting and no per-run RSSI record.
+- The follow-up WiFi/display matrix uses 10-minute windows and has not been run;
+  its shorter window cannot resolve changes below the repeat variation.
+- Raw CSV/JSON for the six ladder windows and the baseline API snapshots are in
+  `measurements/`; the `C1`/`C1-repeat` summaries are recorded in this report.
 - No ambient-temperature record beyond the meter's onboard sensor.
 - The meter's stated accuracy is a specification, not a calibration
   certificate; repeat-run variation is reported before sub-resolution deltas

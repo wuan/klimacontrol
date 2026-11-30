@@ -3,7 +3,9 @@
 
 import importlib.util
 import pathlib
+import tempfile
 import unittest
+from unittest import mock
 
 
 MODULE_PATH = pathlib.Path(__file__).with_name("run_power_campaign.py")
@@ -51,6 +53,90 @@ class PatchTest(unittest.TestCase):
         values = baseline()
         values["display"]["enabled"] = False
         self.assertTrue(campaign.patch_matches(spec, values))
+
+
+class EnergyMatrixTest(unittest.TestCase):
+    def test_p34_restores_baseline_power(self) -> None:
+        spec = campaign.RUN_SPECS["P34"]
+        self.assertEqual(campaign.restore_patch(spec, baseline()), {"wifi_power": 8})
+        self.assertEqual(spec["patch"], {"wifi_power": 34})
+
+    def test_s0_restores_baseline_sleep_mode(self) -> None:
+        spec = campaign.RUN_SPECS["S0"]
+        self.assertEqual(campaign.restore_patch(spec, baseline()), {"wifi_sleep_mode": 2})
+        self.assertEqual(spec["patch"], {"wifi_sleep_mode": 0})
+
+    def test_display_state_runs(self) -> None:
+        self.assertEqual(campaign.RUN_SPECS["DON"]["patch"], {"enabled": True})
+        self.assertEqual(campaign.RUN_SPECS["DOFF"]["patch"], {"enabled": False})
+
+    def test_display_off_is_the_matrix_baseline(self) -> None:
+        values = baseline()
+        values["display"]["enabled"] = False
+        self.assertTrue(campaign.patch_matches(campaign.RUN_SPECS["DOFF"], values))
+        self.assertFalse(campaign.patch_matches(campaign.RUN_SPECS["DON"], values))
+
+    def test_default_window_and_warmup(self) -> None:
+        args = campaign.build_parser().parse_args(["--device", "http://device"])
+        self.assertEqual(args.seconds, 600)
+        self.assertEqual(args.warmup, 60)
+        self.assertFalse(args.force)
+
+
+class RunOneTest(unittest.TestCase):
+    def test_force_measures_baseline_without_applying_patch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(
+                    campaign,
+                    "apply_patch",
+                    side_effect=AssertionError("baseline series must not POST"),
+                ),
+                mock.patch.object(
+                    campaign,
+                    "restore_baseline",
+                    side_effect=AssertionError("baseline series must not restore"),
+                ),
+                mock.patch.object(campaign, "run_logger", return_value={}),
+                mock.patch.object(
+                    campaign,
+                    "read_summary",
+                    return_value={"avg_ma": 20.0},
+                ),
+                mock.patch.object(campaign.time, "sleep", return_value=None),
+            ):
+                result = campaign.run_one(
+                    "http://device",
+                    "P8",
+                    baseline(),
+                    pathlib.Path(tmp),
+                    pathlib.Path("logger.py"),
+                    "/dev/jtum120",
+                    600,
+                    0,
+                    5.0,
+                    120.0,
+                    2.0,
+                    force=True,
+                )
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["summary"], {"avg_ma": 20.0})
+
+    def test_without_force_skips_a_baseline_match(self) -> None:
+        result = campaign.run_one(
+            "http://device",
+            "P8",
+            baseline(),
+            pathlib.Path("unused"),
+            pathlib.Path("logger.py"),
+            "/dev/jtum120",
+            600,
+            0,
+            5.0,
+            120.0,
+            2.0,
+        )
+        self.assertEqual(result["status"], "skipped")
 
 
 class LoggerCommandTest(unittest.TestCase):

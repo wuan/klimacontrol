@@ -36,56 +36,69 @@ cd /home/agent/workspace/wuan/klimacontrol
 mkdir -p measurements
 
 python3 scripts/measure_usb_power.py \
-  --seconds 1800 \
-  --output measurements/run-c1.csv \
-  --summary measurements/run-c1.json \
-  --label C1
+  --seconds 600 \
+  --output measurements/run-p52.csv \
+  --summary measurements/run-p52.json \
+  --label P52
 ```
 
-The process runs in the foreground for 30 minutes, prints progress about once a
+The process runs in the foreground for 10 minutes, prints progress about once a
 minute, and writes the CSV and JSON summary when it exits. **No systemd is
 required.** Keep the terminal open for the whole window.
 
 If the terminal may disconnect, keep the same process alive with `tmux`:
 
 ```sh
-tmux new-session -d -s power-c1 -c /home/agent/workspace/wuan/klimacontrol \
-  "python3 scripts/measure_usb_power.py --seconds 1800 \
-     --output measurements/run-c1.csv \
-     --summary measurements/run-c1.json \
-     --label C1 2>&1 | tee measurements/run-c1.log"
+tmux new-session -d -s power-p52 -c /home/agent/workspace/wuan/klimacontrol \
+  "python3 scripts/measure_usb_power.py --seconds 600 \
+     --output measurements/run-p52.csv \
+     --summary measurements/run-p52.json \
+     --label P52 2>&1 | tee measurements/run-p52.log"
 ```
 
 or `nohup`:
 
 ```sh
 nohup python3 scripts/measure_usb_power.py \
-  --seconds 1800 \
-  --output measurements/run-c1.csv \
-  --summary measurements/run-c1.json \
-  --label C1 \
-  > measurements/run-c1.log 2>&1 &
+  --seconds 600 \
+  --output measurements/run-p52.csv \
+  --summary measurements/run-p52.json \
+  --label P52 \
+  > measurements/run-p52.log 2>&1 &
 ```
 
-Start the logger only after at least five minutes of warm-up. Do not start it
-from inside an agent turn: the orchestrator's turn limit can end the turn while
-the logger is still running.
+Start the logger only after the 60-second warm-up. Do not start it from inside
+an agent turn: the orchestrator's turn limit can end the turn while the logger
+is still running.
 
 ## Automated parameter runs
 
-For the load ladder, `scripts/run_power_campaign.py` applies one API setting,
-verifies it, waits for any restart and the warm-up, runs the logger, and
-restores the baseline before the next run:
+For the energy-option matrix, `scripts/run_power_campaign.py` applies one API
+setting, verifies it, waits for any restart and the warm-up, runs the logger,
+and restores the baseline before the next run:
 
 ```sh
 python3 scripts/run_power_campaign.py \
   --device http://192.168.110.243 \
-  --runs L1 L2 L3 L4 W2 W3
+  --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force
 ```
 
-Defaults are `--seconds 1800`, `--warmup 300`, and `--output-dir measurements`.
-It writes `baseline-*.json`, `run-<label>.csv/json`, and
-`campaign-summary.json`.
+Defaults are `--seconds 600` (10 minutes), `--warmup 60`, and
+`--output-dir measurements`. It writes `baseline-*.json`, `run-<label>.csv/json`,
+and `campaign-summary.json`.
+
+| Label | Setting |
+|---|---|
+| `P8`, `P34`, `P52`, `P68`, `P80` | WiFi TX-power raw value (2, 8.5, 13, 17, 20 dBm) |
+| `S0`, `S1`, `S2` | WiFi sleep mode `NONE`, `MIN_MODEM`, `MAX_MODEM` |
+| `DON`, `DOFF` | display enabled/disabled |
+
+Set the display off before the matrix. The matrix baseline is TX power `8`
+(`P8`), sleep mode `MAX_MODEM` (`S2`) and display **off** (`DOFF`). `--force`
+measures those baseline series without an API POST or restart; `DON` is the
+display-on comparison and the other labels change one setting and restore it.
+The earlier `L1`–`L4`/`W2`/`W3` labels remain accepted for reproducing the
+2026-11-29 ladder.
 
 Useful options:
 
@@ -93,12 +106,12 @@ Useful options:
 # Show the plan without changing the device.
 python3 scripts/run_power_campaign.py \
   --device http://192.168.110.243 \
-  --runs L1 W2 --dry-run
+  --runs P8 P52 S0 DON DOFF --force --dry-run
 
 # A short smoke run; not a baseline.
 python3 scripts/run_power_campaign.py \
   --device http://192.168.110.243 \
-  --runs L1 --seconds 2 --warmup 0
+  --runs P52 --seconds 2 --warmup 0
 ```
 
 `B0` and `C1` labels are accepted but do not apply an API setting. Before `B0`,
@@ -172,7 +185,7 @@ Run B0 with:
 
 ```sh
 python3 scripts/measure_usb_power.py \
-  --seconds 1800 \
+  --seconds 600 \
   --output measurements/run-b0.csv \
   --summary measurements/run-b0.json \
   --label B0
@@ -181,35 +194,45 @@ python3 scripts/measure_usb_power.py \
 Then repeat the same arrangement as `B0-repeat`. C1 is the console-attached
 control run; its delta from B0 is the USB CDC contribution.
 
-## Load ladder
+## Energy-option matrix
 
 Apply one change at a time through the HTTP API, verify the stored value, warm
-up at least five minutes, measure exactly 30 minutes, then restore the baseline.
+up **60 seconds**, measure exactly **10 minutes**, then restore the baseline.
+The 2026-11-29 `C1`/`C1-repeat` reference used 30-minute windows.
 
 State-changing requests use the CSRF header:
 
 ```sh
+curl -sS -X POST "$DEVICE/api/settings/energy" \
+  -H 'X-Requested-With: KlimaControl' \
+  -H 'Content-Type: application/json' \
+  -d '{"wifi_power":52}'
+
 curl -sS -X POST "$DEVICE/api/display" \
   -H 'X-Requested-With: KlimaControl' \
   -H 'Content-Type: application/json' \
-  -d '{"interval":10}'
+  -d '{"enabled":false}'
 ```
 
 The planned runs are:
 
 | Run | Change |
 |---|---|
-| L1 | display interval 10 s |
-| L2 | `led_dark_after_s=0` |
-| L3 | MQTT interval 5 s |
-| L4 | display disabled |
-| W2 | `wifi_power=80` |
-| W3 | `wifi_sleep_mode=1` |
+| `P8` | `wifi_power=8` (baseline series) |
+| `P34` | `wifi_power=34` |
+| `P52` | `wifi_power=52` |
+| `P68` | `wifi_power=68` |
+| `P80` | `wifi_power=80` |
+| `S0` | `wifi_sleep_mode=0` (`NONE`) |
+| `S1` | `wifi_sleep_mode=1` (`MIN_MODEM`) |
+| `S2` | `wifi_sleep_mode=2` (`MAX_MODEM`, baseline series) |
+| `DOFF` | display disabled (baseline series) |
+| `DON` | display enabled |
 
-W1 (`wifi_power=8`) and W4 (`wifi_sleep_mode=2`) match the baseline and are
-skipped. `wifi_power` and `wifi_sleep_mode` restart the unit; warm up again.
-The measurement host must reach port 80; MQTT alone does not expose these
-settings.
+`P8`, `S2` and `DOFF` match the baseline and are measured with `--force`
+without an API POST or restart. `wifi_power` and `wifi_sleep_mode` restart the unit;
+warm up again. The measurement host must reach port 80; MQTT alone does not
+expose these settings.
 
 ## Valid run checks
 
@@ -232,6 +255,13 @@ If the meter detaches, stop the run, replug the meter, wait for
 
 ## Current status
 
-`C1` and `C1-repeat` were measured on 2026-11-29, but the exact power/data
-wiring was not recorded, so they are provisional. `B0` and the load ladder are
-still open. No measurement is fabricated or inferred from a planning estimate.
+`C1`, `C1-repeat` and the six API load-ladder windows (`L1`–`L4`, `W2`, `W3`)
+were measured on 2026-11-29. The exact power/data wiring was not recorded, so
+the figures remain provisional. `B0` and `B0-repeat` are still open.
+
+The follow-up 10-minute matrix (`P8`–`P80`, `S0`–`S2`, `DON`/`DOFF`) has not
+been run yet. The per-release entry is in
+[`../docs/POWER_BASELINE.md`](../docs/POWER_BASELINE.md#power-usage-by-release);
+existing artifacts are `baseline-*.json`, `run-*.csv/json` and
+`campaign-summary.json`. No measurement is fabricated or inferred from a
+planning estimate.

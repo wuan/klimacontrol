@@ -8,17 +8,23 @@
 > **Session 2026-11-29:** `v0.2.0` was flashed before the campaign; the logger
 > now polls the meter (`aa 83`) so a window streams continuously. Two
 > console-attached 30-minute runs (`C1` and `C1-repeat`) completed with 100.0 %
-> sample coverage, zero bad CRC, zero poll failures and no reset. The unit is on
-> an isolated VLAN, so `192.168.110.243:80` refused connections from the
-> measurement host and the API load ladder could not be configured or verified;
-> `B0` (board CDC not enumerated) was also unavailable with the supplied wiring.
-> The exact power/data wiring is still unverified. See `docs/POWER_BASELINE.md`;
-> the change remains open.
+> sample coverage, zero bad CRC, zero poll failures and no reset. The measurement
+> host then reached the API and ran the six 30-minute load-ladder windows
+> (`L1`–`L4`, `W2`, `W3`) from 11:35 to 15:00 UTC, restoring the stored baseline
+> after every run. `B0` (board CDC not enumerated) was unavailable with the
+> supplied wiring, and the exact power/data wiring is still unverified. See
+> `docs/POWER_BASELINE.md` §Power usage by release; the change remains open.
+>
+> **Follow-up matrix (planned):** every WiFi TX-power value (`P8`–`P80`), every
+> sleep mode (`S0`–`S2`) and display on/off (`DON`/`DOFF`) is measured in a
+> 10-minute window after a 60-second warm-up. The matrix baseline keeps
+> the display off; `P8`, `S2` and `DOFF` are baseline-value series measured with
+> `--force`, and `DON` is the display-on comparison.
 >
 > **Execution model from 2026-11-29:** the campaign is host-side. The unit is
 > preflashed with the target release as a prerequisite. A turn may update
-> documentation or tooling, but the 30-minute logger process runs outside the
-> turn, on the measurement host. See `docs/POWER_MEASUREMENT_RUNBOOK.md`.
+> documentation or tooling, but the logger process runs outside the turn, on the
+> measurement host. See `docs/POWER_MEASUREMENT_RUNBOOK.md`.
 
 ## 1. Prerequisites (outside the measurement window)
 
@@ -34,22 +40,23 @@
       `48:27:e2:46:c4:e4` / `46C4E4`; meter model/serial, resolution and stated
       accuracy; 5.188 V supply; meter onboard 24.6 °C at the start; AP `Thoth`,
       channel 1, RSSI −38 to −47 dBm.
-- [ ] 1.3 Prepare the measurement host: verify read/write access to
+- [x] 1.3 Prepare the measurement host: verify read/write access to
       `/dev/jtum120` under one consistent udev group, HTTP access to the device
       on port 80, Python 3, and a long-lived `tmux`/`systemd-run` process. The
       logger must run outside a turn; serial `/dev/qtpy2` access is optional.
-      **Pending:** the host cannot reach `192.168.110.243:80` until the network
-      is relocated or a firewall rule is added.
+      Verified for `C1`, `C1-repeat` and the six ladder windows; the logger
+      stayed outside the turn.
 - [ ] 1.4 Verify the power/data wiring before calling any run the baseline:
       record the exact cable arrangement and prove the meter carries the
       board's total USB-input current. If the data host also supplies VBUS, the
       meter is only seeing part of the load. **Open:** the exact arrangement is
       not recorded; the meter and board enumerated on separate host ports.
-- [ ] 1.5 Capture the baseline configuration through `GET /api/display`,
+- [x] 1.5 Capture the baseline configuration through `GET /api/display`,
       `GET /api/settings/energy`, `GET /api/mqtt`, `GET /api/status`,
       `GET /api/about`, and `GET /api/measurements`; save the responses and
-      verify display, WiFi, LED, MQTT and sensor settings. **Pending:** the web
-      API was unreachable during the measured windows.
+      verify display, WiFi, LED, MQTT and sensor settings. Saved as
+      `measurements/baseline-*.json`: display on at 60 s, `wifi_power=8`,
+      `wifi_sleep_mode=2`, `led_dark_after_s=60`, MQTT on at 15 s.
 - [x] 1.6 Confirm how the JT-UM120 reports a 30-minute average. Resolved: it
       streams four voltage/current samples per 64-byte report at a nominal
       100 Hz and does not transmit integrated totals;
@@ -93,58 +100,88 @@
 
 ## 3. Measure added load
 
-For every run below: reset to the baseline configuration, verify it through the
-API, warm up at least 5 minutes, measure exactly 30 minutes, then restore the
-baseline. Every load change is applied through the HTTP API only; do not add an
-external resistive load or change the attached sensor set. If the baseline
-already stores a W value, skip that W run and record why.
+For the 2026-11-29 runs below: reset to the baseline configuration, verify it
+through the API, warm up at least 5 minutes, measure exactly 30 minutes, then
+restore the baseline. Every load change is applied through the HTTP API only; do
+not add an external resistive load or change the attached sensor set. The
+follow-up matrix in tasks 3.10–3.20 uses 10-minute windows and measures the
+baseline-value series instead of skipping it.
 
-- [ ] 3.1 L1 — set the display interval to 10 s (`POST /api/display` with the
+- [x] 3.1 L1 — set the display interval to 10 s (`POST /api/display` with the
       CSRF header), verify the stored value and refresh cadence, and record the
-      30-minute average and delta from B0. **Blocked:** API unreachable.
-- [ ] 3.2 L2 — set `led_dark_after_s=0` (`POST /api/settings/energy`), verify
-      the LED stays active, and record the 30-minute average and delta from B0.
-      **Blocked:** API unreachable.
-- [ ] 3.3 L3 — set the MQTT publish interval to 5 s (`POST /api/mqtt`), verify
-      the stored interval and publish rate, and record the 30-minute average
-      and delta from B0. **Blocked:** API unreachable.
-- [ ] 3.4 L4 — disable the display (`POST /api/display` with
+      30-minute average. Measured 20.581 mA / 106.778 mW, −0.413 mA vs `C1`; the
+      `B0` delta is unavailable.
+- [x] 3.2 L2 — set `led_dark_after_s=0` (`POST /api/settings/energy`), verify
+      the LED stays active, and record the 30-minute average. Measured 20.815 mA
+      / 108.000 mW, −0.179 mA vs `C1`; within the observed repeat variation.
+- [x] 3.3 L3 — set the MQTT publish interval to 5 s (`POST /api/mqtt`), verify
+      the stored interval and publish rate, and record the 30-minute average.
+      Measured 22.981 mA / 119.235 mW, +1.987 mA vs `C1`.
+- [x] 3.4 L4 — disable the display (`POST /api/display` with
       `{"enabled": false}`), verify the panel is blank and the display makes no
-      refreshes, and record the 30-minute average and delta from B0 as a
-      negative control; skip if the baseline already has the display disabled.
-      **Blocked:** API unreachable.
-- [ ] 3.5 W1 — set `wifi_power=8` (2 dBm, the lowest accepted value) through
+      refreshes, and record the 30-minute average as a negative control.
+      Measured 17.409 mA / 90.332 mW, −3.585 mA vs `C1`.
+- [x] 3.5 W1 — set `wifi_power=8` (2 dBm, the lowest accepted value) through
       `POST /api/settings/energy`, verify the value survives the restart and the
-      device re-associates, warm up again, and record the 30-minute average and
-      delta from B0; skip if the baseline already stores `8`. The baseline
-      stores `8`; this run would be skipped.
-- [ ] 3.6 W2 — set `wifi_power=80` (20 dBm, the highest accepted value), verify
+      device re-associates, warm up again, and record the 30-minute average.
+      Skipped: the baseline already stores `8`.
+- [x] 3.6 W2 — set `wifi_power=80` (20 dBm, the highest accepted value), verify
       the value survives the restart and re-association, warm up again, and
-      record the 30-minute average and delta from B0. **Blocked:** API
-      unreachable.
-- [ ] 3.7 W3 — set `wifi_sleep_mode=1` (`WIFI_PS_MIN_MODEM`), verify the value
+      record the 30-minute average. Measured 20.318 mA / 105.425 mW, −0.676 mA
+      vs `C1`; the direction is not treated as a saving without a repeat.
+- [x] 3.7 W3 — set `wifi_sleep_mode=1` (`WIFI_PS_MIN_MODEM`), verify the value
       survives the restart and re-association, warm up again, and record the
-      30-minute average and delta from B0. **Blocked:** API unreachable.
-- [ ] 3.8 W4 — set `wifi_sleep_mode=2` (`WIFI_PS_MAX_MODEM`), verify the value
+      30-minute average. Measured 25.940 mA / 134.586 mW, +4.946 mA vs `C1`.
+- [x] 3.8 W4 — set `wifi_sleep_mode=2` (`WIFI_PS_MAX_MODEM`), verify the value
       survives the restart and re-association, warm up again, and record the
-      30-minute average and delta from B0; skip if the baseline already stores
-      `2`. The baseline stores `2`; this run would be skipped.
+      30-minute average. Skipped: the baseline already stores `2`.
 - [x] 3.9 Restore the unit's pre-measurement configuration, verify every
       restored endpoint matches the record from task 1.5, and note any setting
-      that could not be restored. No settings were changed; the stored TX
-      power, sleep mode, display interval and MQTT configuration remained the
-      ones recorded before the runs.
+      that could not be restored. `run_power_campaign.py` restored the baseline
+      after every run; the stored TX power, sleep mode, display interval, LED
+      threshold and MQTT configuration matched the baseline snapshot.
+
+The tasks above are the 2026-11-29 30-minute ladder. The follow-up matrix below
+uses **10-minute windows** and sweeps every WiFi TX-power value, every WiFi sleep
+mode, and display on/off. Set the display off before starting and use the
+60-second warm-up; the matrix baseline is TX `8`, sleep `MAX_MODEM` and display
+off. `P8`, `S2` and `DOFF` are baseline-value series measured with `--force`;
+the wrapper does not POST or restart for them. `DON` is the display-on
+comparison.
+
+- [ ] 3.10 P8 — measure the baseline TX-power series (`wifi_power=8`) for 600 s
+      after warm-up; record the average and the difference from the other P runs.
+- [ ] 3.11 P34 — set `wifi_power=34`, wait for restart/warm-up, measure 600 s.
+- [ ] 3.12 P52 — set `wifi_power=52`, wait for restart/warm-up, measure 600 s.
+- [ ] 3.13 P68 — set `wifi_power=68`, wait for restart/warm-up, measure 600 s.
+- [ ] 3.14 P80 — set `wifi_power=80`, wait for restart/warm-up, measure 600 s.
+- [ ] 3.15 S0 — set `wifi_sleep_mode=0` (`NONE`), wait for restart/warm-up,
+      measure 600 s.
+- [ ] 3.16 S1 — set `wifi_sleep_mode=1` (`MIN_MODEM`), wait for
+      restart/warm-up, measure 600 s.
+- [ ] 3.17 S2 — measure the baseline sleep-mode series (`wifi_sleep_mode=2`,
+      `MAX_MODEM`) for 600 s after warm-up.
+- [ ] 3.18 DOFF — with the display off, measure the display baseline series for
+      600 s after warm-up.
+- [ ] 3.19 DON — enable the display, verify it refreshes, measure 600 s.
+- [ ] 3.20 Restore the stored configuration and verify the baseline snapshot;
+      append the matrix results to `docs/POWER_BASELINE.md` only after every
+      run has an artifact.
 
 ## 4. Document the result
 
 - [x] 4.1 Create `docs/POWER_BASELINE.md` with the provenance table, method,
       raw runs, results, reproduction sequence, and limitations described in
-      design D6. The report records the two measured windows and explicitly
-      marks the missing `B0`, load ladder and wiring verification.
-- [ ] 4.2 Record the API load ladder and the WiFi TX-power/sleep-mode
-      comparisons as deltas from B0, marking any delta below the meter
+      design D6. The report records the two reference windows, the six historical
+      ladder windows, a `v0.2.0` entry under §Power usage by release, and the
+      planned 10-minute WiFi/display matrix; it explicitly marks the missing
+      `B0` and wiring verification.
+- [x] 4.2 Record the historical API load ladder and the WiFi
+      TX-power/sleep-mode comparisons, marking any delta below the meter
       resolution or repeat-run variation as **not distinguishable** rather than
-      zero. **Blocked:** the ladder was not run; no delta is claimed.
+      zero. The ladder is reported against `C1` because `B0` is unavailable;
+      `L1`/`W2` are not treated as savings and `L2` is within the observed
+      variation. The 10-minute full matrix remains task 3.10–3.20.
 - [x] 4.3 Update `POWER_OPTIMIZATION.md` with a dated link to
       `docs/POWER_BASELINE.md` at the top and in "Testing & Verification", and
       verify every remaining mA figure that is still an estimate is still
@@ -159,14 +196,16 @@ already stores a W value, skip that W run and record why.
       ranges, the device IP rather than mDNS, and a host-side logger command.
 - [ ] 4.6 Commit the raw CSV/JSON and baseline API snapshots for every measured
       window so the averages can be checked from data. **Pending:** the
-      measured artifacts are not in the repository.
+      artifacts exist under `measurements/` but are not committed.
 - [x] 4.7 Run `openspec validate --all --strict --no-interactive` and verify it
       passes; run the USB meter logger and campaign-wrapper unit tests and the
       repository's documentation/format checks.
 - [x] 4.8 Add `scripts/run_power_campaign.py` to apply one API setting per run,
-      verify it, wait for restart/warm-up, run the 30-minute logger, and restore
-      the baseline. Verified with `--dry-run` and a short L1 smoke run; the
-      wrapper refuses `B0` while `lsusb` still shows the board CDC.
+      verify it, wait for restart/warm-up, run the logger, and restore the
+      baseline. The default window is now 600 s and the full matrix labels are
+      supported; `--force` measures baseline-value series. Verified with
+      `--dry-run` and unit tests; the wrapper refuses `B0` while `lsusb` still
+      shows the board CDC.
 
 ## 5. Close out
 
@@ -174,5 +213,5 @@ already stores a W value, skip that W run and record why.
       exceeds the single unit, USB-input boundary, wiring caveat, or measured
       window.
 - [ ] 5.2 Archive the change with `/opsx:archive` after the documentation lands.
-      Not archived: `B0`, the wiring check and the API load ladder are still
-      open, so the change remains active.
+      Not archived: `B0`, `B0-repeat` and the wiring check are still open, so the
+      change remains active.

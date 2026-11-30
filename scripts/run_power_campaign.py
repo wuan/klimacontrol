@@ -14,7 +14,12 @@ Typical use, from the repository root, outside an agent turn:
 
     python3 scripts/run_power_campaign.py \
         --device http://192.168.110.243 \
-        --runs L1 L2 L3 L4 W2 W3
+        --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force
+
+The 10-minute window is the default. For the matrix baseline (display off),
+``--force`` measures the baseline-value series (``P8``, ``S2``, ``DOFF``)
+without changing the device, so every exposed WiFi TX-power value, sleep mode
+and display state gets its own artifact. ``DON`` is the display-on comparison.
 
 B0/C1 are accepted but do not apply an API setting:
     --runs B0 B0-repeat C1 C1-repeat
@@ -64,6 +69,59 @@ RUN_SPECS: dict[str, dict[str, Any] | None] = {
         "endpoint": "settings/energy",
         "patch": {"wifi_sleep_mode": 1},
         "restore": ("wifi_sleep_mode",),
+    },
+    # Full energy-option matrix. With display off as the matrix baseline, P8,
+    # S2 and DOFF match the baseline and are measured with --force so each
+    # setting has its own series/artifact; DON is the display-on comparison.
+    "P8": {
+        "endpoint": "settings/energy",
+        "patch": {"wifi_power": 8},
+        "restore": ("wifi_power",),
+    },
+    "P34": {
+        "endpoint": "settings/energy",
+        "patch": {"wifi_power": 34},
+        "restore": ("wifi_power",),
+    },
+    "P52": {
+        "endpoint": "settings/energy",
+        "patch": {"wifi_power": 52},
+        "restore": ("wifi_power",),
+    },
+    "P68": {
+        "endpoint": "settings/energy",
+        "patch": {"wifi_power": 68},
+        "restore": ("wifi_power",),
+    },
+    "P80": {
+        "endpoint": "settings/energy",
+        "patch": {"wifi_power": 80},
+        "restore": ("wifi_power",),
+    },
+    "S0": {
+        "endpoint": "settings/energy",
+        "patch": {"wifi_sleep_mode": 0},
+        "restore": ("wifi_sleep_mode",),
+    },
+    "S1": {
+        "endpoint": "settings/energy",
+        "patch": {"wifi_sleep_mode": 1},
+        "restore": ("wifi_sleep_mode",),
+    },
+    "S2": {
+        "endpoint": "settings/energy",
+        "patch": {"wifi_sleep_mode": 2},
+        "restore": ("wifi_sleep_mode",),
+    },
+    "DON": {
+        "endpoint": "display",
+        "patch": {"enabled": True},
+        "restore": ("enabled",),
+    },
+    "DOFF": {
+        "endpoint": "display",
+        "patch": {"enabled": False},
+        "restore": ("enabled",),
     },
 }
 
@@ -375,24 +433,32 @@ def run_one(
     api_timeout: float,
     restart_timeout: float,
     poll: float,
+    force: bool = False,
 ) -> dict[str, Any]:
     spec = RUN_SPECS[label]
+    matches = spec is not None and patch_matches(spec, baseline)
     applied = False
     if spec is None:
         if label.startswith("B0"):
             check_b0_wiring()
         print(f"[campaign] {label}: no API change")
-    elif patch_matches(spec, baseline):
+    elif matches and not force:
         print(f"[campaign] {label}: baseline already matches {spec['patch']}; skipped")
         return {"label": label, "status": "skipped", "reason": "baseline already matches"}
+    elif matches:
+        print(
+            f"[campaign] {label}: baseline already matches {spec['patch']}; "
+            "measuring baseline series"
+        )
+    else:
+        print(f"[campaign] {label}: applying {spec['endpoint']} {spec['patch']}")
 
     output_csv = output_dir / f"run-{label}.csv"
     output_json = output_dir / f"run-{label}.json"
     summary: dict[str, Any] | None = None
 
     try:
-        if spec is not None:
-            print(f"[campaign] {label}: applying {spec['endpoint']} {spec['patch']}")
+        if spec is not None and not matches:
             applied = True
             apply_patch(base, spec, api_timeout, restart_timeout, poll)
 
@@ -431,12 +497,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output-dir", default="measurements", help="artifact directory")
     parser.add_argument("--meter", default="/dev/jtum120", help="JT-UM120 hidraw node")
     parser.add_argument("--logger", default="scripts/measure_usb_power.py", help="meter logger path")
-    parser.add_argument("--seconds", type=int, default=1800, help="measurement window")
-    parser.add_argument("--warmup", type=int, default=300, help="warm-up before each window")
+    parser.add_argument("--seconds", type=int, default=600, help="measurement window (default 600 s)")
+    parser.add_argument("--warmup", type=int, default=60, help="warm-up before each window")
     parser.add_argument("--api-timeout", type=float, default=5.0, help="per HTTP request timeout")
     parser.add_argument("--restart-timeout", type=float, default=120.0, help="restart verification timeout")
     parser.add_argument("--poll", type=float, default=2.0, help="API poll interval")
     parser.add_argument("--expect-version", default="v0.2.0", help="required firmware version")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="measure baseline-value series instead of skipping them",
+    )
     parser.add_argument("--dry-run", action="store_true", help="snapshot and print the plan only")
     return parser
 
@@ -491,8 +562,13 @@ def main(argv: list[str] | None = None) -> int:
             spec = RUN_SPECS[label]
             if spec is None:
                 print(f"[campaign] {label}: no API change")
-            elif patch_matches(spec, baseline):
+            elif patch_matches(spec, baseline) and not args.force:
                 print(f"[campaign] {label}: skipped; baseline already matches {spec['patch']}")
+            elif patch_matches(spec, baseline):
+                print(
+                    f"[campaign] {label}: baseline series; "
+                    f"already matches {spec['patch']}"
+                )
             else:
                 print(f"[campaign] {label}: {spec['endpoint']} {spec['patch']}")
         return 0
@@ -513,6 +589,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.api_timeout,
                 args.restart_timeout,
                 args.poll,
+                args.force,
             )
             results.append(result)
     except KeyboardInterrupt:

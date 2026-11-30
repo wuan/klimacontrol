@@ -34,7 +34,7 @@ table rather than assumed.
 
 The measurement campaign is a **host-side operation, not an agent turn**. A
 turn may update this change, the logger, or the runbook, but it SHALL NOT build,
-flash, or own a 30-minute window. The unit is preflashed with the target release
+flash, or own a measurement window. The unit is preflashed with the target release
 before the campaign starts; verifying the version and configuration is part of
 the prerequisites.
 
@@ -49,13 +49,13 @@ This separation is deliberate:
 
 The runbook is [`docs/POWER_MEASUREMENT_RUNBOOK.md`](../../../docs/POWER_MEASUREMENT_RUNBOOK.md).
 The measurement host needs meter access under one consistent udev group, HTTP
-access to the device on port 80 for the load ladder, and Python 3.
+access to the device on port 80 for the energy-option matrix, and Python 3.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- Produce one reproducible 30-minute average for a labelled build and
+- Produce one reproducible window average for a labelled build and
   configuration, measured at the USB input with a meter.
 - Record the measurement conditions well enough that another person can repeat
   the run and understand what changed.
@@ -93,7 +93,7 @@ Use the Phase 4 test unit (MAC `48:27:e2:46:c4:e4`, device ID `46C4E4`) unless
 it is unavailable, in which case record the substitute unit's MAC and device
 ID. The unit must have the display attached and at least one I2C sensor so the
 baseline and console runs use a stable hardware set; the sensor set is recorded
-once at the start and is not changed during the load ladder, because load is
+once at the start and is not changed during the matrix, because load is
 created only through the HTTP API.
 
 Alternative considered: the Arduino build. Rejected as the primary baseline
@@ -135,13 +135,15 @@ Alternatives considered:
 The report SHALL state that the figures are USB-input power and include the
 board's regulator losses, not 3.3 V rail power.
 
-### D3: A 30-minute window, integrated from decoded meter samples
+### D3: A 10-minute window, integrated from decoded meter samples
 
 For each scenario: start the preflashed unit, associate, confirm MQTT and
-display operation, then discard a warm-up period (at least 5 minutes; 10
-minutes preferred) and start the 30-minute window. The logger is started on the
-measurement host under `tmux`, `systemd-run`, or an equivalent long-lived
-process; it is not owned by an agent turn. The JT-UM120 streams four samples per 64-byte HID report
+display operation, then discard the warm-up period and start the window. The
+follow-up energy-option matrix uses a **60-second warm-up** and a **10-minute**
+(600 s) window; the 2026-11-29 reference runs remain historical 5-minute
+warm-ups and 30-minute windows. The logger is
+started on the measurement host under `tmux`, `systemd-run`, or an equivalent
+long-lived process; it is not owned by an agent turn. The JT-UM120 streams four samples per 64-byte HID report
 at a nominal 100 Hz, emits reports as a finite burst unless polled, and does
 not transmit integrated charge or energy totals. `scripts/measure_usb_power.py`
 keeps one process open for the whole window, polls `aa 83 ... 9e` once per
@@ -159,17 +161,19 @@ uniform sampling. If the meter's own display shows integrated totals, record
 them as a cross-check only; the host integration is authoritative because it is
 the value the report can reproduce.
 
-A 30-minute window at a 60 s display interval contains at least 30 refreshes,
-and at the default 15 s MQTT interval at least 120 publish cycles, so it spans
-the bursty parts of normal operation rather than a quiet moment.
+A 10-minute window at a 60 s display interval contains about 10 refreshes, and
+at the default 15 s MQTT interval about 40 publish cycles, so it still spans the
+bursty parts of normal operation rather than a quiet moment. It is long enough
+to rank the energy options but shorter than the 30-minute reference; deltas
+below the repeat-run variation still need a repeat.
 
-Alternative considered: a short 5-minute run. Rejected because display refresh
-and WiFi TX are bursty; a short window would be dominated by where it started.
+Alternative considered: a 5-minute run. Rejected as too short to average the
+refresh and WiFi TX bursts; 10 minutes is the accepted minimum.
 
 ### D4: One load change at a time, with a reset between runs
 
 Start from a documented **current-deployment baseline** and change one
-variable per run. Each load run is 30 minutes after the same warm-up, on the
+variable per run. Each matrix run is 10 minutes after the same warm-up, on the
 same unit, supply, cable and meter. Reset the configuration to baseline between
 runs and verify the reset through the API before starting the meter.
 
@@ -179,54 +183,59 @@ Baseline configuration, recorded from the device rather than assumed:
 |---|---|
 | Firmware | `v0.2.0`, IDF build, version string and commit recorded from `/api/status` |
 | Meter | Joy-IT JT-UM120 (FNIRSI FNB58-compatible), serial `077B70348830`, firmware/resolution/accuracy recorded |
-| Display | as stored on the unit (record enabled/disabled, interval and fields). The Phase 4 unit had it enabled at 60 s, but this is not assumed |
-| WiFi TX power | as stored on the unit (record it). The Phase 4 unit held `8` (2 dBm); if the baseline still holds `8`, skip W1 |
-| WiFi sleep mode | as stored on the unit (record it). The Phase 4 unit held `2` (`MAX_MODEM`); if the baseline still holds `2`, skip W4 |
+| Display | The historical deployment had it enabled at 60 s; the matrix baseline sets it **off** (`DOFF`). Record the stored state before the campaign |
+| WiFi TX power | as stored on the unit (record it). The Phase 4 unit held `8` (2 dBm); the matrix measures every accepted value, including the baseline value |
+| WiFi sleep mode | as stored on the unit (record it). The Phase 4 unit held `2` (`MAX_MODEM`); the matrix measures every mode, including the baseline mode |
 | LED dark mode | as stored on the unit (record it). The Phase 4 unit held `60` s |
 | MQTT | enabled, interval as stored (record it; the default is 15 s), publishing |
-| Sensors | whatever is attached (record the set; do not change it during the ladder) |
+| Sensors | whatever is attached (record the set; do not change it during the matrix) |
 | Console | USB CDC not enumerated for the primary run (charge-only cable or data-blocking adapter if the meter carries USB data) |
 
 The unit is a **current deployment**, not a factory-default unit: its stored
 values must be read from the device and recorded, never substituted with the
-compiled defaults. If a baseline value already equals a W-run value, that run is
-skipped and the report says so.
+compiled defaults. The matrix still measures the baseline-value series; the
+wrapper's `--force` option records them without changing the device.
 
 The measurement host MUST reach the device's HTTP API on port 80. An
-outbound-only MQTT path is not sufficient for the load ladder, because the
+outbound-only MQTT path is not sufficient for the matrix, because the
 firmware's MQTT command surface does not expose display, LED, MQTT-interval or
 WiFi-power settings. If the host and device are on isolated VLANs, the network
 is a prerequisite to fix before the ladder, not a reason to infer deltas.
 
 A host-side wrapper, `scripts/run_power_campaign.py`, applies one patch,
 verifies it, waits for a restart/warm-up, runs the meter logger, and restores
-the baseline. It skips a run whose patch already matches the baseline, and it
-refuses `B0` while `lsusb` still shows the board CDC. It does not change the
-meter wiring.
+the baseline. It skips a baseline-matching run unless `--force` is set; `--force`
+measures that series without an API POST. It refuses `B0` while `lsusb` still
+shows the board CDC. It does not change the meter wiring.
 
-Load ladder, each compared with the baseline. Application load is created only
-through the HTTP API; no external resistive load or extra sensor is added:
+The follow-up energy-option matrix sweeps every exposed WiFi setting and the
+display state. Application load is created only through the HTTP API; no
+external resistive load or extra sensor is added:
 
 | Run | Change from baseline | What it isolates |
 |---|---|---|
-| B0 | none | Current deployment |
-| B0-repeat | none | Run-to-run variation |
-| C1 | USB CDC host attached | Console/USB peripheral cost |
-| L1 | display interval 10 s | Refresh cadence |
-| L2 | `led_dark_after_s=0` | Status LED held active |
-| L3 | MQTT interval set to 5 s | Radio publish cadence |
-| L4 | display disabled | Display's share, as a negative control |
-| W1 | `wifi_power=8` (2 dBm) | Lowest TX power against the stored setting |
-| W2 | `wifi_power=80` (20 dBm) | Highest TX power against the stored setting |
-| W3 | `wifi_sleep_mode=1` (`MIN_MODEM`) | Modem sleep against the stored setting |
-| W4 | `wifi_sleep_mode=2` (`MAX_MODEM`) | Maximum modem sleep against the stored setting |
+| P8 | `wifi_power=8` (baseline value) | Baseline series / repeatability |
+| P34 | `wifi_power=34` | Next TX-power step |
+| P52 | `wifi_power=52` | Mid TX-power step |
+| P68 | `wifi_power=68` | High TX-power step |
+| P80 | `wifi_power=80` | Highest TX-power step |
+| S0 | `wifi_sleep_mode=0` (`NONE`) | Sleep disabled |
+| S1 | `wifi_sleep_mode=1` (`MIN_MODEM`) | Minimum modem sleep |
+| S2 | `wifi_sleep_mode=2` (`MAX_MODEM`, baseline value) | Baseline series / repeatability |
+| DOFF | display disabled (matrix baseline) | Baseline series / repeatability |
+| DON | display enabled | Display's share |
 
-L3 uses a 5 s MQTT interval, which is faster than the 15 s default and is
-accepted by the route. W1–W4 use values accepted by `POST /api/settings/energy`
-(`wifi_power` ∈ {8, 34, 52, 68, 80}; `wifi_sleep_mode` ∈ {0, 1, 2}) and restart
-the device, so the warm-up restarts with them. If the baseline already stores
-one of the W values, that run is skipped and the report says so. Each W run is
-compared with B0, not with the previous W run.
+The matrix baseline is TX power `8`, sleep mode `MAX_MODEM` and display **off**;
+set the display off before the campaign. `P8`, `S2` and `DOFF` therefore match
+the baseline configuration but are still measured as explicit series (`--force`)
+so every setting has an artifact and the repeated baseline values expose drift. All WiFi labels use values accepted by
+`POST /api/settings/energy` (`wifi_power` ∈ {8, 34, 52, 68, 80};
+`wifi_sleep_mode` ∈ {0, 1, 2}) and restart the device, so warm-up restarts with
+them. Each run is compared with the baseline, not with the previous run.
+
+The earlier `L1`–`L4`/`W2`/`W3` ladder remains reproducible with the same
+wrapper for the 2026-11-29 artifacts; the matrix above supersedes it for the
+option sweep.
 
 Alternatives considered:
 
@@ -244,7 +253,7 @@ Record the meter model (Joy-IT JT-UM120, FNIRSI FNB58-compatible), serial,
 current/energy resolution, and stated accuracy. A delta smaller than the
 resolution or repeat-run variation SHALL be reported as **not distinguishable
 with this instrument**, not as zero and not as a saving. The window-integrated
-mean from the logger is authoritative for the 30-minute average; instantaneous
+mean from the logger is authoritative for the window average; instantaneous
 peaks and the meter's own display values are context only. Sub-resolution deltas
 are not rounded up into a claim.
 
@@ -262,9 +271,8 @@ Create `docs/POWER_BASELINE.md` with:
    configuration.
 2. Method — meter placement, warm-up, window, reset procedure, calculations.
 3. Raw runs — start/end meter readings, duration, derived averages.
-4. Results — baseline, console control, repeatability, API load ladder including
-   the WiFi TX power and sleep-mode comparisons, with deltas and resolution
-   caveats.
+4. Results — baseline, console control, repeatability, and the WiFi/display
+   energy-option matrix, with deltas and resolution caveats.
 5. Reproduction — exact API calls and sequence.
 6. Limitations — USB-input boundary, single unit, WiFi environment, no battery
    or sleep-current claim.
@@ -277,7 +285,7 @@ baseline now exists, without changing the 2026-11-17 observations.
 
 Create `docs/POWER_MEASUREMENT_RUNBOOK.md` alongside the report. It records the
 preflashed-unit prerequisite, host-side udev/API access, the `tmux` or
-`systemd-run` logger command, the wiring checks, the load-ladder calls, and the
+`systemd-run` logger command, the wiring checks, the matrix calls, and the
 recovery steps. The report links to it instead of embedding a turn-length
 procedure.
 
@@ -293,7 +301,7 @@ runs and provenance needs its own stable document.
   logger on the host, not inside a container bound to `/dev/jtum120` or
   `/dev/qtpy2`.
 - **Meter resolution is too coarse for small load deltas** → use integrated
-  charge/energy over 30 minutes, and report sub-resolution deltas as not
+  charge/energy over the window, and report sub-resolution deltas as not
   distinguishable; do not claim a saving.
 - **USB CDC changes the reading** → primary run leaves the board's CDC
   unenumerated; a separate console-attached control run quantifies it, or is
@@ -301,7 +309,7 @@ runs and provenance needs its own stable document.
 - **WiFi environment drift** → record RSSI/channel/IP and keep the unit and AP
   in the same place; repeat the baseline and treat a difference larger than the
   repeat-run variation as a warning about comparability.
-- **Display refresh is bursty** → 30-minute window and recorded interval;
+- **Display refresh is bursty** → 10-minute window and recorded interval;
   report estimated refresh count, not a single instantaneous peak.
 - **Meter burden voltage or a poor cable causes a brownout** → verify boot and
   WiFi association on every run; if the meter itself destabilises the board,
@@ -323,13 +331,13 @@ This change deploys no firmware and has no runtime migration. The sequence is:
 | Phase | Work | Gate |
 |---|---|---|
 | 0 | Flash the unit with `v0.2.0` (prerequisite), verify unit/meter/API/wiring, record baseline configuration | Reproducible provenance recorded; measurement host can reach `/dev/jtum120` and port 80 |
-| 1 | Measure baseline and console control on the host, outside a turn | 30-minute windows complete; repeat run within meter resolution |
-| 2 | Measure load ladder one change at a time | Each run resets to baseline; deltas recorded |
+| 1 | Measure baseline and console control on the host, outside a turn | Reference windows complete; repeat run within meter resolution |
+| 2 | Measure the WiFi/display matrix one change at a time | Each 10-minute run resets to baseline; every option has an artifact |
 | 3 | Write `docs/POWER_BASELINE.md` and update links | Every figure dated, attributed and labelled measured/estimate |
 | 4 | Validate OpenSpec and review docs | `openspec validate --all --strict` green |
 
 The measurement host, not an agent turn, owns phase 1–2. A turn that prepares
-the campaign must not start a 30-minute window.
+the campaign must not start a measurement window.
 
 Rollback is simply discarding the measurement branch/document; no device state
 is migrated. The unit's configuration is restored to its pre-measurement
@@ -356,16 +364,18 @@ values at the end and recorded.
   arrangement was not recorded, and the meter and board enumerated on separate
   host ports. Verify that the data path does not also supply VBUS; until then,
   `C1` is provisional for the baseline. This is the first check before `B0`.
-- **Can the measurement host reach the device?** **Open.** The host is on an
-  isolated VLAN and port 80 was refused. The network must be relocated or a
-  firewall rule added before the load ladder; MQTT alone is not enough.
-- **What is the unit's actual stored configuration?** Recorded from the boot log
-  and MQTT for this session: `wifi_power=8`, `wifi_sleep_mode=2`
-  (`MAX_MODEM`), display enabled at 60 s, MQTT enabled with prefix
-  `sensors_test/Test`; `led_dark_after_s` could not be read because the web API
-  was unreachable. W1 and W4 match the baseline and would be skipped.
-- **Is the nominal 100 Hz sample stream stable for 30 minutes?** Resolved for
-  both windows: `C1` decoded 180,008 samples in 1800.6 s and `C1-repeat`
-  decoded 180,020 samples in 1800.0 s, each at 100.0 % coverage, zero bad CRC
-  and zero poll failures. The logger records sample rate, coverage and poll
-  failures, and a run with gaps or low coverage is discarded.
+- **Can the measurement host reach the device?** Resolved for the ladder. The
+  host reached port 80 on 2026-11-29 and ran `L1`–`L4`, `W2` and `W3` from
+  11:35 to 15:00 UTC; MQTT alone would not have been enough.
+- **What is the unit's actual stored configuration?** Captured through the API
+  as `measurements/baseline-*.json`: `wifi_power=8`, `wifi_sleep_mode=2`
+  (`MAX_MODEM`), `led_dark_after_s=60`, display enabled at 60 s, MQTT enabled at
+  15 s with prefix `sensors_test/Test`. The historical ladder skipped W1/W4
+  because they matched the baseline; the follow-up matrix measures its
+  baseline-value series as `P8`, `S2` and `DOFF` (display off).
+- **Is the nominal 100 Hz sample stream stable for the window?** Resolved for
+  the 30-minute reference windows: `C1` decoded 180,008 samples in 1800.6 s and
+  `C1-repeat` decoded 180,020 samples in 1800.0 s, each at 100.0 % coverage,
+  zero bad CRC and zero poll failures. The same checks apply to each 10-minute
+  matrix window; the logger records sample rate, coverage and poll failures,
+  and a run with gaps or low coverage is discarded.
