@@ -100,19 +100,21 @@ change, verification, restart/warm-up, measurement, and baseline restore:
 ```sh
 python3 scripts/run_power_campaign.py \
   --device http://192.168.110.243 \
-  --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force
+  --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force --matrix-baseline
 ```
 
 It defaults to **10-minute windows** and a **60-second warm-up**, writes baseline
 snapshots and `campaign-summary.json`, and skips a run whose setting already
-matches the baseline. For the matrix baseline (display off), `--force` measures
-the baseline-value series (`P8`, `S2`, `DOFF`) without posting or restarting, so
-every exposed WiFi TX-power value, sleep mode and display state has its own
-artifact; `DON` is the display-on comparison. Use `--dry-run` to inspect
-the plan without changing the device. The earlier `L1`–`L4`/`W2`/`W3` labels
-remain accepted for reproducing the 2026-11-29 ladder. `B0`/`C1` are accepted
-labels with no API patch; `B0` is refused if `lsusb` still shows the QT Py CDC,
-but the power-only wiring remains manual.
+matches the baseline. `--matrix-baseline` turns the display off before the
+snapshot and restores the pre-campaign display state at the end, so you do not
+have to set the display by hand; the stored WiFi values stay the recorded
+baseline. `--force` then measures the baseline-value series (`P8`, `S2`, `DOFF`)
+without posting or restarting, so every exposed WiFi TX-power value, sleep mode
+and display state has its own artifact; `DON` is the display-on comparison. Use
+`--dry-run` to inspect the plan without changing the device. The earlier
+`L1`–`L4`/`W2`/`W3` labels remain accepted for reproducing the 2026-11-29 ladder.
+`B0`/`C1` are accepted labels with no API patch; `B0` is refused if `lsusb` still
+shows the QT Py CDC, but the power-only wiring remains manual.
 
 Run `B0` with the board's USB CDC not enumerated: disconnect the data host or
 use a charge-only cable/data-blocking adapter on the data path, while power
@@ -133,12 +135,13 @@ then restore the baseline configuration and verify every endpoint.
 | WiFi sleep mode | `0` (`NONE`), `1` (`MIN_MODEM`), `2` (`MAX_MODEM`) | `S0`, `S1`, `S2` |
 | Display | off (baseline), on | `DOFF`, `DON` |
 
-Set the display off before starting the matrix. The matrix baseline is TX power
-`8` (`P8`), sleep mode `MAX_MODEM` (`S2`) and display **off** (`DOFF`). With
-`--force`, `P8`, `S2` and `DOFF` are measured as explicit baseline series
-without an API POST or restart; they double as repeatability checks across the
-campaign. `DON` is the display-on comparison; every other label changes exactly
-one setting and restores it afterwards.
+`--matrix-baseline` turns the display off before the campaign for the matrix
+baseline (`DOFF`) and restores the stored display state afterwards. TX power
+(`8`, `P8`) and sleep mode (`MAX_MODEM`, `S2`) come from the unit's stored
+baseline and are recorded, not forced. With `--force`, `P8`, `S2` and `DOFF` are
+measured as explicit baseline series without an API POST or restart; they double
+as repeatability checks across the campaign. `DON` is the display-on comparison;
+every other label changes exactly one setting and restores it afterwards.
 
 State-changing requests carry the CSRF header:
 

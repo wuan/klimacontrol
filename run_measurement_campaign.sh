@@ -26,9 +26,10 @@ case "$device" in
     *) device="http://${device}" ;;
 esac
 
-# Default to the standard campaign; explicit arguments override it.
+# Default to the standard campaign; explicit arguments override it. The wrapper
+# applies the display-off matrix baseline itself and restores it afterwards.
 if [ "$#" -eq 0 ]; then
-    set -- --runs P8 P34 P52 P68 P80 S0 S1 S2 DON DOFF --force
+    set -- --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force --matrix-baseline
 fi
 
 exec python3 scripts/run_power_campaign.py \

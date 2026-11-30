@@ -14,12 +14,15 @@ Typical use, from the repository root, outside an agent turn:
 
     python3 scripts/run_power_campaign.py \
         --device http://192.168.110.243 \
-        --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force
+        --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force --matrix-baseline
 
-The 10-minute window is the default. For the matrix baseline (display off),
-``--force`` measures the baseline-value series (``P8``, ``S2``, ``DOFF``)
-without changing the device, so every exposed WiFi TX-power value, sleep mode
-and display state gets its own artifact. ``DON`` is the display-on comparison.
+The 10-minute window is the default. ``--matrix-baseline`` sets the display off
+(the documented matrix baseline) before snapshotting and restores the
+pre-campaign display state at the end; the stored WiFi TX-power and sleep-mode
+values remain the recorded baseline. With ``--force`` the baseline-value series
+(``P8``, ``S2``, ``DOFF``) are measured without further changes, so every
+exposed WiFi TX-power value, sleep mode and display state gets its own artifact.
+``DON`` is the display-on comparison.
 
 B0/C1 are accepted but do not apply an API setting:
     --runs B0 B0-repeat C1 C1-repeat
@@ -123,6 +126,14 @@ RUN_SPECS: dict[str, dict[str, Any] | None] = {
         "patch": {"enabled": False},
         "restore": ("enabled",),
     },
+}
+
+# Display-off is the documented matrix baseline. WiFi TX power and sleep mode
+# are the stored baseline values (recorded, not forced), so the sweep reflects
+# the unit's deployment. ``--matrix-baseline`` applies this before snapshotting
+# and restores the pre-campaign display state after the last run.
+MATRIX_BASELINE: dict[str, dict[str, Any]] = {
+    "display": {"enabled": False},
 }
 
 
@@ -371,6 +382,55 @@ def restore_baseline(
     wait_for_values(base, endpoint, patch, restart_timeout, poll, api_timeout)
 
 
+def establish_matrix_baseline(
+    base: str,
+    api_timeout: float,
+    restart_timeout: float,
+    poll: float,
+) -> dict[str, dict[str, Any]]:
+    """Apply MATRIX_BASELINE and return the settings that must be restored."""
+    changed: dict[str, dict[str, Any]] = {}
+    try:
+        for endpoint, patch in MATRIX_BASELINE.items():
+            current = api_get(base, endpoint, api_timeout)
+            original = {key: current.get(key) for key in patch}
+            if all(current.get(key) == value for key, value in patch.items()):
+                continue
+            changed[endpoint] = original
+            print(f"[campaign] matrix baseline: {endpoint} {patch}")
+            apply_patch(
+                base,
+                {"endpoint": endpoint, "patch": patch},
+                api_timeout,
+                restart_timeout,
+                poll,
+            )
+    except CampaignError:
+        if changed:
+            restore_matrix_baseline(base, changed, api_timeout, restart_timeout, poll)
+        raise
+    return changed
+
+
+def restore_matrix_baseline(
+    base: str,
+    changed: dict[str, dict[str, Any]],
+    api_timeout: float,
+    restart_timeout: float,
+    poll: float,
+) -> None:
+    """Put back the settings that establish_matrix_baseline() replaced."""
+    for endpoint, patch in changed.items():
+        print(f"[campaign] restore pre-campaign {endpoint} {patch}")
+        apply_patch(
+            base,
+            {"endpoint": endpoint, "patch": patch},
+            api_timeout,
+            restart_timeout,
+            poll,
+        )
+
+
 def logger_command(
     logger: Path,
     meter: str,
@@ -508,6 +568,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="measure baseline-value series instead of skipping them",
     )
+    parser.add_argument(
+        "--matrix-baseline",
+        action="store_true",
+        help="set the display off (the matrix baseline) before snapshotting and "
+        "restore the pre-campaign display state afterwards",
+    )
     parser.add_argument("--dry-run", action="store_true", help="snapshot and print the plan only")
     return parser
 
@@ -542,6 +608,7 @@ def main(argv: list[str] | None = None) -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     base = args.device
+    changed: dict[str, dict[str, Any]] = {}
     try:
         status = wait_for_api(base, args.restart_timeout, args.poll, args.api_timeout)
         version = status.get("firmware_version")
@@ -549,9 +616,27 @@ def main(argv: list[str] | None = None) -> int:
             raise CampaignError(
                 f"device firmware is {version!r}, expected {args.expect_version!r}"
             )
+        if args.matrix_baseline:
+            if args.dry_run:
+                for endpoint, patch in MATRIX_BASELINE.items():
+                    print(f"[campaign] matrix baseline would apply {endpoint} {patch}")
+            else:
+                changed = establish_matrix_baseline(
+                    base, args.api_timeout, args.restart_timeout, args.poll
+                )
         baseline = snapshot_config(base, output_dir, args.api_timeout)
+        if args.dry_run and args.matrix_baseline:
+            for endpoint, patch in MATRIX_BASELINE.items():
+                baseline.setdefault(endpoint, {}).update(patch)
     except CampaignError as error:
         print(f"[campaign] {error}", file=sys.stderr)
+        if changed:
+            try:
+                restore_matrix_baseline(
+                    base, changed, args.api_timeout, args.restart_timeout, args.poll
+                )
+            except CampaignError as restore_error:
+                print(f"[campaign] restore failed: {restore_error}", file=sys.stderr)
         return 1
 
     print(f"[campaign] device {base} ({status.get('device_id')}, {status.get('firmware_version')})")
@@ -599,6 +684,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[campaign] {error}", file=sys.stderr)
         failed = True
     finally:
+        if changed:
+            try:
+                restore_matrix_baseline(
+                    base, changed, args.api_timeout, args.restart_timeout, args.poll
+                )
+            except CampaignError as error:
+                print(f"[campaign] restore failed: {error}", file=sys.stderr)
+                failed = True
         summary = {
             "device": base,
             "firmware_version": status.get("firmware_version"),

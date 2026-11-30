@@ -143,11 +143,12 @@ baseline-value series instead of skipping it.
 
 The tasks above are the 2026-11-29 30-minute ladder. The follow-up matrix below
 uses **10-minute windows** and sweeps every WiFi TX-power value, every WiFi sleep
-mode, and display on/off. Set the display off before starting and use the
-60-second warm-up; the matrix baseline is TX `8`, sleep `MAX_MODEM` and display
-off. `P8`, `S2` and `DOFF` are baseline-value series measured with `--force`;
-the wrapper does not POST or restart for them. `DON` is the display-on
-comparison.
+mode, and display on/off. Use `--matrix-baseline` to turn the display off before
+starting, and restore it afterwards; the WiFi baseline values come from the
+unit's stored configuration (Phase 4: TX `8`, sleep `MAX_MODEM`), with the
+60-second warm-up before each window. `P8`, `S2` and
+`DOFF` are baseline-value series measured with `--force`; the wrapper does not
+POST or restart for them. `DON` is the display-on comparison.
 
 - [ ] 3.10 P8 — measure the baseline TX-power series (`wifi_power=8`) for 600 s
       after warm-up; record the average and the difference from the other P runs.

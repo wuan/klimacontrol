@@ -183,7 +183,7 @@ Baseline configuration, recorded from the device rather than assumed:
 |---|---|
 | Firmware | `v0.2.0`, IDF build, version string and commit recorded from `/api/status` |
 | Meter | Joy-IT JT-UM120 (FNIRSI FNB58-compatible), serial `077B70348830`, firmware/resolution/accuracy recorded |
-| Display | The historical deployment had it enabled at 60 s; the matrix baseline sets it **off** (`DOFF`). Record the stored state before the campaign |
+| Display | The historical deployment had it enabled at 60 s; the matrix baseline sets it **off** (`DOFF`) via `--matrix-baseline`, which restores the stored state afterwards |
 | WiFi TX power | as stored on the unit (record it). The Phase 4 unit held `8` (2 dBm); the matrix measures every accepted value, including the baseline value |
 | WiFi sleep mode | as stored on the unit (record it). The Phase 4 unit held `2` (`MAX_MODEM`); the matrix measures every mode, including the baseline mode |
 | LED dark mode | as stored on the unit (record it). The Phase 4 unit held `60` s |
@@ -225,8 +225,11 @@ external resistive load or extra sensor is added:
 | DOFF | display disabled (matrix baseline) | Baseline series / repeatability |
 | DON | display enabled | Display's share |
 
-The matrix baseline is TX power `8`, sleep mode `MAX_MODEM` and display **off**;
-set the display off before the campaign. `P8`, `S2` and `DOFF` therefore match
+The matrix baseline is display **off**, with TX power and sleep mode taken from
+the unit's stored configuration (the Phase 4 unit held `8` and `MAX_MODEM`).
+`run_power_campaign.py --matrix-baseline` turns the display off before the
+snapshot and restores the pre-campaign display state after the last run, so the
+display does not need to be set by hand. `P8`, `S2` and `DOFF` therefore match
 the baseline configuration but are still measured as explicit series (`--force`)
 so every setting has an artifact and the repeated baseline values expose drift. All WiFi labels use values accepted by
 `POST /api/settings/energy` (`wifi_power` ∈ {8, 34, 52, 68, 80};

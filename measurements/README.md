@@ -80,7 +80,7 @@ and restores the baseline before the next run:
 ```sh
 python3 scripts/run_power_campaign.py \
   --device http://192.168.110.243 \
-  --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force
+  --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force --matrix-baseline
 ```
 
 Defaults are `--seconds 600` (10 minutes), `--warmup 60`, and
@@ -93,10 +93,13 @@ and `campaign-summary.json`.
 | `S0`, `S1`, `S2` | WiFi sleep mode `NONE`, `MIN_MODEM`, `MAX_MODEM` |
 | `DON`, `DOFF` | display enabled/disabled |
 
-Set the display off before the matrix. The matrix baseline is TX power `8`
-(`P8`), sleep mode `MAX_MODEM` (`S2`) and display **off** (`DOFF`). `--force`
-measures those baseline series without an API POST or restart; `DON` is the
-display-on comparison and the other labels change one setting and restore it.
+`--matrix-baseline` sets the display **off** before the snapshot — the matrix
+baseline — and restores the pre-campaign display state after the last run. The
+stored WiFi TX-power and sleep-mode values are the recorded baseline (on the
+Phase 4 unit: `8` (`P8`) and `MAX_MODEM` (`S2`)); they are not forced. `--force`
+measures the baseline series (`P8`, `S2`, `DOFF`) without an API POST or restart;
+`DON` is the display-on comparison and the other labels change one setting and
+restore it.
 The earlier `L1`–`L4`/`W2`/`W3` labels remain accepted for reproducing the
 2026-11-29 ladder.
 
@@ -106,7 +109,7 @@ Useful options:
 # Show the plan without changing the device.
 python3 scripts/run_power_campaign.py \
   --device http://192.168.110.243 \
-  --runs P8 P52 S0 DON DOFF --force --dry-run
+  --runs P8 P52 S0 DON DOFF --force --matrix-baseline --dry-run
 
 # A short smoke run; not a baseline.
 python3 scripts/run_power_campaign.py \

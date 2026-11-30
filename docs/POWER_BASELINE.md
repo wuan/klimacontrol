@@ -239,14 +239,17 @@ state. It has not been run yet; no values are claimed here.
 | WiFi sleep mode | `0` (`NONE`), `1` (`MIN_MODEM`), `2` (`MAX_MODEM`) | `S0`, `S1`, `S2` |
 | Display | off (baseline), on | `DOFF`, `DON` |
 
-The matrix baseline is TX power `8` (`P8`), sleep mode `MAX_MODEM` (`S2`) and
-display **off** (`DOFF`); set the display off before the campaign so the wrapper
-snapshots that state. Each run uses a 600 s window after a 60-second warm-up.
-With `--force`, `P8`, `S2` and `DOFF` are measured as explicit baseline series
-without an API POST or restart, so every setting has its own artifact and the
-repeated baseline values also show drift across the campaign. `DON` is the
-display-on comparison; every other label changes one setting and restores it
-afterwards.
+The matrix baseline is display **off** (`DOFF`), with the stored WiFi TX power
+and sleep mode (on the Phase 4 unit: `8` (`P8`) and `MAX_MODEM` (`S2`)).
+`run_power_campaign.py --matrix-baseline` turns the display off before the
+snapshot, so the baseline series are measured from the documented state, and
+restores the pre-campaign display state after the last run; the display does not
+need to be set by hand. With `--force`, `P8`, `S2` and `DOFF` are measured as
+explicit baseline series without a further API POST or restart, so every setting
+has its own artifact and the repeated baseline values also show drift across the
+campaign. `DON` is the display-on comparison; every other label changes one
+setting and restores it afterwards. Each run uses a 600 s window after a
+60-second warm-up.
 
 A 10-minute window is shorter than the 30-minute reference runs. It is intended
 to rank the options, not to resolve deltas below the meter's repeat variation;
@@ -315,7 +318,7 @@ restores the baseline:
 
 ```sh
 python3 scripts/run_power_campaign.py --device "$DEVICE" \
-  --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force
+  --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force --matrix-baseline
 ```
 
 To obtain `B0`, disconnect the board's USB data host or use a charge-only cable

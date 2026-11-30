@@ -81,6 +81,84 @@ class EnergyMatrixTest(unittest.TestCase):
         self.assertEqual(args.seconds, 600)
         self.assertEqual(args.warmup, 60)
         self.assertFalse(args.force)
+        self.assertFalse(args.matrix_baseline)
+
+    def test_matrix_baseline_values(self) -> None:
+        self.assertEqual(campaign.MATRIX_BASELINE, {"display": {"enabled": False}})
+
+    def test_matrix_baseline_flag_parses(self) -> None:
+        args = campaign.build_parser().parse_args(
+            ["--device", "http://device", "--matrix-baseline"]
+        )
+        self.assertTrue(args.matrix_baseline)
+
+
+class MatrixBaselineTest(unittest.TestCase):
+    def test_applies_only_settings_that_differ(self) -> None:
+        current = {
+            "settings/energy": {"wifi_power": 34, "wifi_sleep_mode": 2},
+            "display": {"enabled": True},
+        }
+        applied = []
+
+        def fake_get(base: str, endpoint: str, timeout: float) -> dict:
+            return current[endpoint]
+
+        def fake_apply(base: str, spec: dict, *rest: object) -> None:
+            applied.append(spec)
+
+        with (
+            mock.patch.object(campaign, "api_get", side_effect=fake_get),
+            mock.patch.object(campaign, "apply_patch", side_effect=fake_apply),
+        ):
+            changed = campaign.establish_matrix_baseline(
+                "http://device", 5.0, 120.0, 2.0
+            )
+
+        self.assertEqual(
+            applied,
+            [{"endpoint": "display", "patch": {"enabled": False}}],
+        )
+        self.assertEqual(changed, {"display": {"enabled": True}})
+
+    def test_leaves_matching_settings_alone(self) -> None:
+        current = {
+            "settings/energy": {"wifi_power": 8, "wifi_sleep_mode": 2},
+            "display": {"enabled": False},
+        }
+        applied = []
+
+        def fake_get(base: str, endpoint: str, timeout: float) -> dict:
+            return current[endpoint]
+
+        def fake_apply(base: str, spec: dict, *rest: object) -> None:
+            applied.append(spec)
+
+        with (
+            mock.patch.object(campaign, "api_get", side_effect=fake_get),
+            mock.patch.object(campaign, "apply_patch", side_effect=fake_apply),
+        ):
+            changed = campaign.establish_matrix_baseline(
+                "http://device", 5.0, 120.0, 2.0
+            )
+
+        self.assertEqual(applied, [])
+        self.assertEqual(changed, {})
+
+    def test_restores_original_settings(self) -> None:
+        applied = []
+        with mock.patch.object(
+            campaign,
+            "apply_patch",
+            side_effect=lambda base, spec, *rest: applied.append(spec),
+        ):
+            campaign.restore_matrix_baseline(
+                "http://device", {"display": {"enabled": True}}, 5.0, 120.0, 2.0
+            )
+
+        self.assertEqual(
+            applied, [{"endpoint": "display", "patch": {"enabled": True}}]
+        )
 
 
 class RunOneTest(unittest.TestCase):
