@@ -85,7 +85,10 @@ python3 scripts/run_power_campaign.py \
 
 Defaults are `--seconds 600` (10 minutes), `--warmup 60`, and
 `--output-dir measurements`. It writes `baseline-*.json`, `run-<label>.csv/json`,
-and `campaign-summary.json`.
+and `campaign-summary.json`. A failed window is repeated once by default; the
+wrapper then stops instead of applying more settings and records the run with
+`status: "failed"` in the summary. `run_measurement_campaign.sh` waits up to
+120 s for a replugged meter (`--meter-wait 120`) before giving up.
 
 | Label | Setting |
 |---|---|
@@ -258,12 +261,45 @@ If the meter detaches, stop the run, replug the meter, wait for
 
 ## Current status
 
+| Run | Avg mA | Avg mW | Energy Wh | Check |
+|---|---|---|---|---|
+| `P8` | 23.12 | 120.0 | 0.02000 | ok |
+| `P34` | 23.11 | 119.9 | 0.01998 | ok |
+| `P52` | 23.28 | 120.8 | 0.02013 | ok |
+| `P68` | 23.09 | 119.8 | 0.01997 | ok |
+| `P80` | 23.09 | 119.8 | 0.01997 | ok |
+| `S0` | 70.66 | 366.4 | 0.06106 | ok |
+| `S1` | 27.09 | 140.5 | 0.02343 | ok |
+| `DON` | 26.06 | 135.2 | 0.02253 | ok |
+
+The table is generated from the `run-*.json` summaries with
+`scripts/summarize_power.py`; re-run it after every campaign instead of editing
+the numbers by hand. Add `--baseline LABEL` for delta columns against a chosen
+run, for example `--baseline P8`, or `--one-line` for a single compact line of
+all measurements.
+
+The continuous history across campaigns and firmware releases is
+[`POWER_HISTORY.md`](POWER_HISTORY.md), backed by the append-only
+`power-history.jsonl` registry. Update both after a campaign:
+
+```sh
+python3 scripts/summarize_power.py \
+  --update-history measurements/power-history.jsonl \
+  --output measurements/POWER_HISTORY.md
+```
+
+Rows are keyed by label and start time, so rerunning the same artifact does not
+duplicate a row; a new measurement with the same label adds a new row. Firmware
+and device ID are taken from `baseline-status.json` when the row is first added.
+
+`P8`–`P80`, `S0`, `S1` and `DON` were measured on 2026-12-01 with 10-minute
+windows and 60-second warm-ups. `S2` and `DOFF` were skipped because the
+baseline already matched, so they have no artifact and no row here. `B0` and
+`B0-repeat` remain open.
+
 `C1`, `C1-repeat` and the six API load-ladder windows (`L1`–`L4`, `W2`, `W3`)
 were measured on 2026-11-29. The exact power/data wiring was not recorded, so
-the figures remain provisional. `B0` and `B0-repeat` are still open.
-
-The follow-up 10-minute matrix (`P8`–`P80`, `S0`–`S2`, `DON`/`DOFF`) has not
-been run yet. The per-release entry is in
+the figures remain provisional. The per-release entry is in
 [`../docs/POWER_BASELINE.md`](../docs/POWER_BASELINE.md#power-usage-by-release);
 existing artifacts are `baseline-*.json`, `run-*.csv/json` and
 `campaign-summary.json`. No measurement is fabricated or inferred from a

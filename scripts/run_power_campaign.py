@@ -141,6 +141,10 @@ class CampaignError(RuntimeError):
     """A campaign precondition or device operation failed."""
 
 
+class MeasurementError(CampaignError):
+    """A measurement window failed and may succeed when repeated."""
+
+
 def parse_runs(values: list[str]) -> list[str]:
     """Expand comma-separated run names while preserving order."""
     runs: list[str] = []
@@ -327,6 +331,67 @@ def board_cdc_present(lsusb_output: str) -> bool:
     return "239a:8111" in lsusb_output or "303a:0002" in lsusb_output
 
 
+def meter_ready(path: Path) -> bool:
+    """Return whether the meter node exists and can be opened read/write."""
+    try:
+        fd = os.open(path, os.O_RDWR)
+    except OSError:
+        return False
+    os.close(fd)
+    return True
+
+
+def meter_usb_present() -> bool | None:
+    """Return whether lsusb lists the JT-UM120, or None if lsusb is absent."""
+    try:
+        result = subprocess.run(
+            ["lsusb"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        return None
+    return "2e3c:5558" in result.stdout
+
+
+def meter_error(path: Path) -> str:
+    """Build an actionable message for a missing or unusable meter node."""
+    usb_present = meter_usb_present()
+    if usb_present is False:
+        return (
+            f"meter node {path} is not available and lsusb does not list the "
+            "JT-UM120 (2e3c:5558); replug the meter and retry"
+        )
+    if path.exists():
+        return (
+            f"meter node {path} exists but cannot be opened; the udev symlink "
+            "may be stale, so replug the meter or reload the hidraw rules"
+        )
+    return f"meter node {path} is not available; replug the meter and retry"
+
+
+def wait_for_meter(path: Path, timeout: float, poll: float) -> None:
+    """Wait for the meter node to appear (or become usable) after a replug."""
+    if meter_ready(path):
+        return
+    deadline = time.monotonic() + timeout
+    announced = False
+    last_notice = time.monotonic()
+    while time.monotonic() < deadline:
+        if not announced:
+            print(f"[campaign] waiting up to {timeout:.0f}s for meter node {path}")
+            announced = True
+        elif time.monotonic() - last_notice >= 60.0:
+            print(f"[campaign] still waiting for meter node {path}")
+            last_notice = time.monotonic()
+        time.sleep(poll)
+        if meter_ready(path):
+            print(f"[campaign] meter node {path} is available")
+            return
+    raise CampaignError(meter_error(path))
+
+
 def check_b0_wiring() -> None:
     try:
         result = subprocess.run(
@@ -467,7 +532,9 @@ def run_logger(command: list[str]) -> dict[str, Any]:
             process.kill()
         raise
     if return_code != 0:
-        raise CampaignError(f"measurement logger exited with status {return_code}")
+        raise MeasurementError(
+            f"measurement logger exited with status {return_code}"
+        )
     return {}
 
 
@@ -487,13 +554,15 @@ def run_one(
     baseline: dict[str, dict[str, Any]],
     output_dir: Path,
     logger: Path,
-    meter: str,
+    meter: str | Path,
     seconds: int,
     warmup: int,
     api_timeout: float,
     restart_timeout: float,
     poll: float,
     force: bool = False,
+    retries: int = 0,
+    meter_wait: float = 0.0,
 ) -> dict[str, Any]:
     spec = RUN_SPECS[label]
     matches = spec is not None and patch_matches(spec, baseline)
@@ -516,6 +585,10 @@ def run_one(
     output_csv = output_dir / f"run-{label}.csv"
     output_json = output_dir / f"run-{label}.json"
     summary: dict[str, Any] | None = None
+    last_error: Exception | None = None
+    measured = False
+    meter_path = Path(meter)
+    attempts = retries + 1
 
     try:
         if spec is not None and not matches:
@@ -525,14 +598,53 @@ def run_one(
         print(f"[campaign] {label}: warm-up {warmup}s")
         time.sleep(warmup)
 
-        command = logger_command(logger, meter, seconds, output_csv, output_json, label)
-        print(f"[campaign] {label}: measuring {seconds}s")
-        run_logger(command)
-        summary = read_summary(output_json)
+        for attempt in range(1, attempts + 1):
+            if attempt == 1 and not meter_ready(meter_path):
+                last_error = MeasurementError(meter_error(meter_path))
+            else:
+                command = logger_command(
+                    logger, str(meter_path), seconds, output_csv, output_json, label
+                )
+                suffix = f" (attempt {attempt}/{attempts})" if attempts > 1 else ""
+                print(f"[campaign] {label}: measuring {seconds}s{suffix}")
+                try:
+                    run_logger(command)
+                    summary = read_summary(output_json)
+                    if summary.get("error") or summary.get("samples") == 0:
+                        detail = summary.get("error") or "no samples decoded"
+                        raise MeasurementError(
+                            f"measurement window rejected: {detail}"
+                        )
+                    measured = True
+                    break
+                except MeasurementError as error:
+                    last_error = error
+                    try:
+                        summary = read_summary(output_json)
+                    except CampaignError:
+                        summary = None
+
+            if attempt >= attempts:
+                break
+            print(f"[campaign] {label}: retrying after {last_error}")
+            try:
+                wait_for_meter(meter_path, meter_wait, poll)
+            except CampaignError as error:
+                last_error = error
+                break
     finally:
         if applied:
             print(f"[campaign] {label}: restoring baseline")
             restore_baseline(base, spec, baseline, api_timeout, restart_timeout, poll)
+
+    if not measured:
+        return {
+            "label": label,
+            "status": "failed",
+            "patch": {} if spec is None else spec["patch"],
+            "summary": summary,
+            "error": str(last_error) if last_error is not None else "measurement failed",
+        }
 
     return {
         "label": label,
@@ -562,6 +674,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--api-timeout", type=float, default=5.0, help="per HTTP request timeout")
     parser.add_argument("--restart-timeout", type=float, default=120.0, help="restart verification timeout")
     parser.add_argument("--poll", type=float, default=2.0, help="API poll interval")
+    parser.add_argument(
+        "--retries",
+        type=int,
+        default=1,
+        help="retry a failed measurement window this many times (default 1)",
+    )
+    parser.add_argument(
+        "--meter-wait",
+        type=float,
+        default=0.0,
+        help="seconds to wait for the meter node before a retry",
+    )
     parser.add_argument("--expect-version", default="v0.2.0", help="required firmware version")
     parser.add_argument(
         "--force",
@@ -588,13 +712,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.seconds <= 0 or args.warmup < 0:
         print("--seconds must be positive and --warmup must be non-negative", file=sys.stderr)
         return 2
+    if args.retries < 0 or args.meter_wait < 0:
+        print("--retries and --meter-wait must be non-negative", file=sys.stderr)
+        return 2
 
     meter = Path(args.meter)
-    if not meter.exists():
-        print(f"meter node does not exist: {meter}", file=sys.stderr)
-        return 2
-    if not os.access(meter, os.R_OK | os.W_OK):
-        print(f"meter node is not readable/writable: {meter}", file=sys.stderr)
+    try:
+        wait_for_meter(meter, args.meter_wait, args.poll)
+    except CampaignError as error:
+        print(f"[campaign] {error}", file=sys.stderr)
         return 2
 
     logger = Path(args.logger)
@@ -675,8 +801,17 @@ def main(argv: list[str] | None = None) -> int:
                 args.restart_timeout,
                 args.poll,
                 args.force,
+                args.retries,
+                args.meter_wait,
             )
             results.append(result)
+            if result["status"] == "failed":
+                print(
+                    f"[campaign] {label}: measurement failed; stopping the remaining runs",
+                    file=sys.stderr,
+                )
+                failed = True
+                break
     except KeyboardInterrupt:
         print("[campaign] interrupted", file=sys.stderr)
         failed = True

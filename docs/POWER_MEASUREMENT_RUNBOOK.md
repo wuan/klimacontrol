@@ -165,6 +165,12 @@ for `/dev/jtum120` to point at the new `hidraw` node before restarting. A
 running container cannot recover from that re-enumeration because its device
 node was fixed when the container started; the host-side process can.
 
+`run_power_campaign.py` repeats a rejected window once (`--retries 1`). If the
+meter node is still missing, it records the run as failed in
+`campaign-summary.json`, restores the baseline, and stops rather than applying
+the remaining settings. `run_measurement_campaign.sh` waits up to 120 s for a
+replugged meter (`--meter-wait 120`); pass `--meter-wait 0` to fail immediately.
+
 If the board resets or re-enumerates, re-check the API and the boot/MQTT state.
 Serial access is optional for the measurement; the API and MQTT state are what
 the report needs.

@@ -175,6 +175,7 @@ class RunOneTest(unittest.TestCase):
                     "restore_baseline",
                     side_effect=AssertionError("baseline series must not restore"),
                 ),
+                mock.patch.object(campaign, "meter_ready", return_value=True),
                 mock.patch.object(campaign, "run_logger", return_value={}),
                 mock.patch.object(
                     campaign,
@@ -215,6 +216,113 @@ class RunOneTest(unittest.TestCase):
             2.0,
         )
         self.assertEqual(result["status"], "skipped")
+
+
+class MeasurementRetryTest(unittest.TestCase):
+    def test_retries_a_failed_window(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(campaign, "meter_ready", return_value=True),
+                mock.patch.object(
+                    campaign,
+                    "run_logger",
+                    side_effect=[campaign.MeasurementError("meter stalled"), {}],
+                ),
+                mock.patch.object(
+                    campaign,
+                    "read_summary",
+                    side_effect=[
+                        {"error": "meter stalled", "samples": 0},
+                        {"samples": 4, "avg_ma": 20.0},
+                    ],
+                ),
+                mock.patch.object(campaign, "wait_for_meter", return_value=None),
+                mock.patch.object(campaign.time, "sleep", return_value=None),
+            ):
+                result = campaign.run_one(
+                    "http://device",
+                    "P8",
+                    baseline(),
+                    pathlib.Path(tmp),
+                    pathlib.Path("logger.py"),
+                    "/dev/jtum120",
+                    600,
+                    0,
+                    5.0,
+                    120.0,
+                    2.0,
+                    force=True,
+                    retries=1,
+                )
+
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["summary"], {"samples": 4, "avg_ma": 20.0})
+
+    def test_records_a_window_that_still_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(campaign, "meter_ready", return_value=True),
+                mock.patch.object(
+                    campaign,
+                    "run_logger",
+                    side_effect=campaign.MeasurementError("meter stalled"),
+                ),
+                mock.patch.object(
+                    campaign,
+                    "read_summary",
+                    return_value={"error": "meter stalled", "samples": 0},
+                ),
+                mock.patch.object(campaign, "wait_for_meter", return_value=None),
+                mock.patch.object(campaign.time, "sleep", return_value=None),
+            ):
+                result = campaign.run_one(
+                    "http://device",
+                    "P8",
+                    baseline(),
+                    pathlib.Path(tmp),
+                    pathlib.Path("logger.py"),
+                    "/dev/jtum120",
+                    600,
+                    0,
+                    5.0,
+                    120.0,
+                    2.0,
+                    force=True,
+                    retries=1,
+                )
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error"], "meter stalled")
+        self.assertEqual(result["summary"]["samples"], 0)
+
+    def test_missing_meter_fails_without_running_the_logger(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(campaign, "meter_ready", return_value=False),
+                mock.patch.object(campaign, "meter_usb_present", return_value=False),
+                mock.patch.object(campaign, "run_logger") as logger,
+                mock.patch.object(campaign.time, "sleep", return_value=None),
+            ):
+                result = campaign.run_one(
+                    "http://device",
+                    "P8",
+                    baseline(),
+                    pathlib.Path(tmp),
+                    pathlib.Path("logger.py"),
+                    "/dev/jtum120",
+                    600,
+                    0,
+                    5.0,
+                    120.0,
+                    2.0,
+                    force=True,
+                    retries=1,
+                    meter_wait=0,
+                )
+
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("replug the meter", result["error"])
+        logger.assert_not_called()
 
 
 class LoggerCommandTest(unittest.TestCase):

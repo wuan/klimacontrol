@@ -32,6 +32,10 @@ if [ "$#" -eq 0 ]; then
     set -- --runs P8 P34 P52 P68 P80 S0 S1 S2 DOFF DON --force --matrix-baseline
 fi
 
-exec python3 scripts/run_power_campaign.py \
+# Retry a rejected window once and allow the operator to replug the meter.
+# Explicit arguments after the device IP override these defaults.
+exec python3 -u scripts/run_power_campaign.py \
     --device "$device" \
+    --retries 1 \
+    --meter-wait 120 \
     "$@"
