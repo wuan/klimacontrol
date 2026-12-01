@@ -226,6 +226,14 @@ are dated March 2026 and are not attributable to `v0.1.29-1-gd54e097`:
 Phase 4 must replace both with meter readings taken on the same unit and
 recorded against the build under test.
 
+**2026-11-29 follow-up:** a measured USB-input reference now exists for the IDF
+build on the Phase 4 unit (`v0.2.0`, 30 minutes, USB CDC attached), pending the
+wiring check that the meter carries the board's total input current:
+**20.99 mA / 108.9 mW** average. The API load ladder was measured in the same
+session (`L1`–`L4`, `W2`, `W3`); the charger-only `B0` run and the wiring check
+are still open. The statements above remain true for their 2026-11-17 date. See
+[`docs/POWER_BASELINE.md`](POWER_BASELINE.md).
+
 Display refresh cadence is known and attributable: the display is disabled on
 this unit (`/api/display`: `enabled=false`, `interval=60`), so it performs no
 refreshes. The baseline cadence is therefore "none"; any later display-enabled
@@ -425,11 +433,18 @@ attributed window; it is not a current measurement. The dump leaves ~83 s
 unattributed (the interval before the first mode switch), so the percentages
 are deliberately not converted into a mA estimate.
 
-**Idle/transmit current was not measured**: no meter or shunt is connected to
-the capture host. The ~80–120 mA / ~200–250 mA figures in
+**Idle/transmit current was not measured** on 2026-11-17: no meter or shunt was
+connected to the capture host. The ~80–120 mA / ~200–250 mA figures in
 `POWER_OPTIMIZATION.md` remain dated planning estimates, not measurements of
 this build. The experiment is **kept** because HTTP, MQTT, mDNS, the display and
 the status LED all remain functional with DFS enabled.
+
+**2026-11-29 follow-up:** the missing current measurement was taken on the same
+unit with the JT-UM120: 30 minutes of `v0.2.0` at the USB input averaged
+**20.99 mA / 108.9 mW** with USB CDC attached, display enabled at 60 s, TX power
+8 dBm and `MAX_MODEM`. The result is provisional until the power/data wiring is
+verified; it does not rewrite the 2026-11-17 observation. See
+[`docs/POWER_BASELINE.md`](POWER_BASELINE.md).
 
 ### 4.2 Automatic light sleep (reverted: idle-task assertion)
 
@@ -489,7 +504,12 @@ by an IDF update or a reviewed tickless-idle workaround).
 ### 4.3 WiFi power-save observation (not run)
 
 The test unit already stores `MAX_MODEM`; no declared observation window has
-elapsed, so there is no keep/revert decision and no stability claim. The
+elapsed, so there is no keep/revert decision and no stability claim. A single
+30-minute `MIN_MODEM` window (`W3`) measured 25.94 mA against the `C1` reference
+of 20.99 mA, but that is a power sample, not the multi-day stability
+observation. The follow-up 10-minute matrix will sweep all three sleep modes
+(`NONE`, `MIN_MODEM`, `MAX_MODEM`) and every TX-power value; see
+[`docs/POWER_BASELINE.md`](POWER_BASELINE.md) §Energy-option matrix. The
 `assess-display-brownout-risk` observation is also still deferred.
 
 ### 4.4 Brownout threshold (unchanged)

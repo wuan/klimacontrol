@@ -2,7 +2,7 @@
 
 ---
 
-## 🎯 TL;DR - Current Status (2026-11-17)
+## 🎯 TL;DR - Current Status (2026-11-29)
 
 There are now two builds, and they do not share the same power-management
 ceiling:
@@ -22,9 +22,16 @@ ceiling:
 Measured evidence lives in `docs/BUILD_PARITY_BASELINE.md` §"Phase 4
 power-management experiments". The PM mode counters show 40 MHz (`APB_MIN`) for
 more than half of a 213 s window, with WiFi holding the APB lock for the rest.
-Idle and transmit current are **still unmeasured** — no meter is connected to
-the capture host — so any mA figure below remains a planning estimate, not a
-measurement of this build.
+A 2026-11-29 USB-input reference now exists: `C1` measured **20.99 mA /
+108.9 mW** over 30 minutes with the USB CDC console attached (display enabled,
+TX power 8 dBm, `MAX_MODEM`), and `C1-repeat` measured **20.84 mA / 108.2 mW**
+(0.7 % lower). The same session ran the API load ladder over six 30-minute
+windows: display off measured **17.41 mA**, MQTT every 5 s **22.98 mA**, and
+`MIN_MODEM` **25.94 mA**, against the `C1` reference. See
+`docs/POWER_BASELINE.md` for the per-release entry and every run. The wiring
+check and charger-only `B0` run are still open, so the figure is a
+console-attached reference, not the baseline, and any mA figure below for a
+state that was not measured remains a planning estimate.
 
 ### Recommended next steps
 
@@ -32,9 +39,11 @@ measurement of this build.
 ✅ DONE / KEPT:
    - IDF build owns sdkconfig; DFS 80/40 MHz enabled (Phase 4.1)
    - Configurable WiFi TX power and sleep mode; per-sensor read intervals
+   - USB-input reference and API load ladder measured (Phase 4 baseline)
 
 ⚠️ STILL OPEN:
    - WiFi power-save observation window (MIN_MODEM vs MAX_MODEM/NONE)
+   - Full WiFi TX-power/sleep-mode and display-on/off matrix at 10-minute windows
    - Adaptive TX power based on RSSI
    - Brownout-threshold decision, coordinated with the display observation
 
@@ -43,8 +52,10 @@ measurement of this build.
    - esp_pm_configure() in the Arduino environment: CONFIG_PM_ENABLE is off
 ```
 
-**Realistic savings are still unquantified on this hardware** until a meter is
-attached; do not quote the old 20–40 mA estimate as a result.
+**The load ladder now quantifies individual settings**, but it is one run per
+setting and there is no charger-only `B0` baseline. Do not quote the old 20–40
+mA estimate as a result. The measured `C1` figure is a reference, not a saving,
+and it includes the console.
 
 ---
 
@@ -324,6 +335,15 @@ before adding `-O3` pragmas or changing queue depth.
 
 ### Measure Power Before & After
 
+**Measured reference (2026-11-29):** `C1` on the Phase 4 unit measured
+**20.99 mA / 108.9 mW** at the USB input over 30 minutes, with USB CDC attached,
+display enabled at 60 s, TX power 8 dBm and `MAX_MODEM`; `C1-repeat` measured
+20.84 mA / 108.2 mW. The result is provisional until the wiring check confirms
+the meter carries the board's total input current. Use
+[`docs/POWER_BASELINE.md`](docs/POWER_BASELINE.md) for the provenance, raw runs
+and per-release entry. The charger-only `B0` and `B0-repeat` remain open; the
+API load ladder is measured (`L1`–`L4`, `W2`, `W3`).
+
 **Equipment needed:**
 - USB power meter (measure mA)
 - Multimeter
@@ -391,6 +411,8 @@ before adding `-O3` pragmas or changing queue depth.
 
 | Change | Where | Effect | Status |
 |--------|-------|--------|--------|
+| USB-input reference | JT-UM120, `v0.2.0` | 20.99 mA / 108.9 mW (`C1`), 20.84 mA / 108.2 mW (`C1-repeat`), console attached; wiring pending | ✅ measured 2026-11-29, provisional |
+| API load ladder | `v0.2.0`, HTTP API | 17.41 mA (`L4`, display off) to 25.94 mA (`W3`, `MIN_MODEM`); `L3` +1.99 mA, `L4` −3.59 mA, `W3` +4.95 mA vs `C1`; one run each | ✅ measured 2026-11-29, provisional |
 | DFS 80/40 MHz | `sdkconfig.defaults`, `main.cpp` | 54% of a 213 s window at 40 MHz | ✅ IDF only, kept |
 | Automatic light sleep | `CONFIG_FREERTOS_USE_TICKLESS_IDLE` | ~93% sleep, then idle-task `vTaskStepTick` panic | ❌ IDF only, reverted |
 | WiFi sleep mode | `WifiStation::applyEnergyConfig()` | configurable; observation pending | ⚠️ 4.3 open |
@@ -399,6 +421,7 @@ before adding `-O3` pragmas or changing queue depth.
 | LED dark mode + rail off | `DarkModeStatusLed` | 1–3 mA estimate | ✅ done |
 | NTP interval | `NtpSync` | 3600 s; <1 mA estimate | ✓ keep |
 
-**No total mA saving is quoted**: idle and transmit current remain unmeasured
-on this hardware. The old 20–40 mA estimate is not a result of the Phase 4
-build.
+**No total mA saving is quoted**: the 2026-11-29 `C1` reference measured
+20.99 mA / 108.9 mW and the load ladder measured single runs from 17.41 to
+25.94 mA, but the wiring check and charger-only `B0` run are still open. The
+old 20–40 mA estimate is not a result of the Phase 4 build.
