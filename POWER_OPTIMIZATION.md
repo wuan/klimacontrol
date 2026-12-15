@@ -149,14 +149,16 @@ precompiled SDK). The IDF environment now does:
 
 ```text
 CONFIG_PM_ENABLE=y
-CONFIG_PM_PROFILING=y
+# CONFIG_PM_PROFILING is not set   (re-enable to dump the lock/mode counters)
 ```
 
 `setup()` calls `esp_pm_configure()` with `max_freq_mhz=80`,
-`min_freq_mhz=40`, `light_sleep_enable=false`. The PM counters in
-`Network::logDiagnostics()` showed `APB_MIN` at 40 MHz for 54% of a 213 s
-window; the WiFi APB lock was held for about 3% and `rtos0` for about 4%, with
-the remainder unattributed before the first mode switch. That is **kept**.
+`min_freq_mhz=40`, `light_sleep_enable=false`. During the Phase 4 experiment
+the PM counters in `Network::logDiagnostics()` showed `APB_MIN` at 40 MHz for
+54% of a 213 s window; the WiFi APB lock was held for about 3% and `rtos0` for
+about 4%, with the remainder unattributed before the first mode switch. That is
+**kept**. Profiling is off in the shipped build now; re-enable
+`CONFIG_PM_PROFILING` when the counter dump is needed again.
 
 Automatic light sleep (`CONFIG_FREERTOS_USE_TICKLESS_IDLE=y`,
 `light_sleep_enable=true`) was tried twice: once with USB CDC logging, and once
@@ -329,6 +331,67 @@ before adding `-O3` pragmas or changing queue depth.
 - [x] WiFi/lwIP buffer tuning (4.5)
 - [ ] Re-run the display brownout observation on the IDF build
 
+### Phase 5 - Standby power configuration (2026-12-15)
+
+All deployed units store `wifi_sleep_mode = 2` (`MAX_MODEM`). The IDF build now
+enables the options that complement that mode; they are build defaults, not
+new runtime behavior.
+
+| Option | State | Why |
+|---|---|---|
+| `CONFIG_ESP_WIFI_SLP_IRAM_OPT` | `y` | Keeps the sleep path in IRAM so flash can power down between modem-sleep wake-ups |
+| `CONFIG_ESP_WIFI_STA_DISCONNECTED_PM_ENABLE` | `y` | Keeps power save on while disconnected, instead of running the receiver awake during an outage |
+| `CONFIG_ESP_WIFI_SLP_BEACON_LOST_OPT` | `y` | Avoids waking to hunt for an AP that has disappeared |
+| `CONFIG_PM_PROFILING` | off | Removes lock bookkeeping from every acquire/release; the Phase 4 counters are already recorded |
+
+`CONFIG_PM_PROFILING` can be re-enabled temporarily when a new PM measurement
+needs the lock/mode counters from `Network::logDiagnostics()`. With it off, the
+15-minute diagnostics omit the `Power management stats:` block.
+
+**Build measurement (2026-12-15, same source tree, `adafruit_qtpy_esp32s2_idf`):**
+
+| Figure | Before | After |
+|---|---|---|
+| Flash used | 1,524,142 B (80.2%) | 1,522,642 B (80.1%) |
+| `firmware.bin` | 1,524,512 B | 1,523,008 B |
+| Static DRAM | 69,328 B | 69,304 B |
+| `.iram0.text` | 65,036 B | 72,760 B (+7,724 B) |
+
+The image stays well under the 1,900,544 B app partition. The IRAM growth comes
+from the sleep-path placement and is the trade-off for the flash power saving.
+
+**Runtime effect:** the batch has **not been isolated by the meter campaign**.
+The 2026-11-29 USB-input baseline `C1` measured **20.994 mA / 108.933 mW**
+(display on at 60 s, TX 8 dBm, `MAX_MODEM`, USB CDC attached; see
+`docs/POWER_BASELINE.md`), and the planning estimate for this batch is
+**1-3 mA** — flash power during modem-sleep windows and the outage state. A
+post-change `C1` run with the same meter and wiring is the verification step.
+`MIN_MODEM` measured *higher* than `MAX_MODEM` in the same campaign (+23.6 %),
+so keeping `MAX_MODEM` remains the right baseline.
+
+**Hardware verification (2026-12-15/16, test unit 46C4E4):**
+
+- Boot after flashing: `WiFi config: TX Power=8, Sleep Mode=MAX_MODEM`; DHCP,
+  mDNS, NTP and MQTT came up; HTTP answered 200; free heap ~57.7 KB.
+- AP outage: `DISCONNECTED reason=201 (NO_AP_FOUND)` every ~2.4 s, with
+  `Internet connectivity lost (5 failures) - forcing WiFi reconnect` every
+  ~60 s. Restoring the AP produced `STA_CONNECTED` -> `GOT_IP` ->
+  `WiFi reconnected` on the same IP; no `BROWNOUT` and no panic. One `SW (3)`
+  restart occurred from a settings change during the test, not from the outage.
+- The 15-minute diagnostics printed heap and loop statistics and **no
+  `Power management stats:` block**, confirming profiling is off.
+- AP fallback (3 boot failures -> 5-minute AP window) was **not exercised on
+  hardware**; that path is unchanged by this change and remains covered by the
+  native `test_link_monitor` / `test_wifi_backoff` suites.
+- `cpu_temp` is **bimodal on this board**: three consecutive reads two seconds
+  apart returned 34.91, 25.91 and 34.91 °C at a stable workload. It cannot
+  resolve a 1-3 mA delta, so no pre/post delta is claimed; use the USB meter
+  campaign (`docs/POWER_BASELINE.md`) for the final quantification.
+
+**Not changed:** `CONFIG_FREERTOS_HZ`, the fresh-device `wifi_sleep_mode`
+default (`0`, so a reset unit still runs `PS_NONE`), sensor cadence, MQTT
+republish cadence, and the 5 V supply feed.
+
 ---
 
 ## Testing & Verification
@@ -414,6 +477,9 @@ API load ladder is measured (`L1`–`L4`, `W2`, `W3`).
 | USB-input reference | JT-UM120, `v0.2.0` | 20.99 mA / 108.9 mW (`C1`), 20.84 mA / 108.2 mW (`C1-repeat`), console attached; wiring pending | ✅ measured 2026-11-29, provisional |
 | API load ladder | `v0.2.0`, HTTP API | 17.41 mA (`L4`, display off) to 25.94 mA (`W3`, `MIN_MODEM`); `L3` +1.99 mA, `L4` −3.59 mA, `W3` +4.95 mA vs `C1`; one run each | ✅ measured 2026-11-29, provisional |
 | DFS 80/40 MHz | `sdkconfig.defaults`, `main.cpp` | 54% of a 213 s window at 40 MHz | ✅ IDF only, kept |
+| Wi-Fi sleep IRAM option | `sdkconfig.defaults` | Lets flash power down during modem sleep; 1-3 mA estimate | ✅ IDF only |
+| Power save while disconnected + beacon-lost opt | `sdkconfig.defaults` | Keeps the receiver asleep in the outage state | ✅ IDF only |
+| PM profiling off | `sdkconfig.defaults` | Removes lock bookkeeping; `.flash.text` −8,720 B | ✅ shipped off |
 | Automatic light sleep | `CONFIG_FREERTOS_USE_TICKLESS_IDLE` | ~93% sleep, then idle-task `vTaskStepTick` panic | ❌ IDF only, reverted |
 | WiFi sleep mode | `WifiStation::applyEnergyConfig()` | configurable; observation pending | ⚠️ 4.3 open |
 | TX power adaptation | not implemented | −5–20 mA estimate | ⏳ open |
